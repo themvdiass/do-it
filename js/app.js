@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=16';
-import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=16';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=19';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=19';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -13,7 +13,7 @@ function newSlide(over = {}) {
     layout: 'texto', theme: 'claro', titleFont: 'Plus Jakarta Sans', bodyFont: 'Inter',
     photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
     photoBg: 'escritorio', photoBgColor: '#1f3a5f', photoBgImage: null, photoBgBlur: 0, photoBgX: 0,
-    shapeColor: '#0071e3', shapeSeparate: false, shapeColorStrip: '#0071e3', shapeColorCorner: '#0071e3',
+    shapeColor: '#0071e3', shapeSeparate: false, shapeColorTop: '#0071e3', shapeColorStrip: '#0071e3', shapeColorCorner: '#0071e3',
     showText: true,
     eyebrow: '', title: '', body: '', cta: '', footnote: '',
     titleSize: 84, bodySize: 32, eyebrowSize: 22, textWidth: 100,
@@ -320,6 +320,7 @@ const hasText = (s) => s.showText;
 const FONT_OPTIONS = Object.keys(FONT_FAMILIES).map((n) => [n, FONT_FAMILIES[n].serif ? `${n} (serifa)` : n]);
 
 const SLIDE_FIELDS = [
+  { type: 'brandlink' },
   { section: 'Layout' },
   { key: 'layout', type: 'seg', options: [['texto', 'Só texto'], ['foto-fundo', 'Foto de fundo'], ['foto-card', 'Foto + texto'], ['diagonal', 'Capa diagonal']] },
   { key: 'theme', label: 'Tema', type: 'seg', options: [['claro', 'Claro'], ['escuro', 'Escuro'], ['azul', 'Azul']] },
@@ -338,8 +339,9 @@ const SLIDE_FIELDS = [
   { key: 'photoBgBlur', label: 'Desfoque do fundo', type: 'range', min: 0, max: 60, unit: 'px', reset: 0,
     showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg !== 'cor' && s.photoBg !== 'nenhum' },
   { section: 'Formas da capa', showIf: (s) => s.layout === 'diagonal' },
-  { key: 'shapeColor', label: 'Cor das formas', type: 'color', showIf: (s) => s.layout === 'diagonal' },
   { key: 'shapeSeparate', label: 'Uma cor para cada forma', type: 'toggle', showIf: (s) => s.layout === 'diagonal' },
+  { key: 'shapeColor', label: 'Cor das formas', type: 'color', showIf: (s) => s.layout === 'diagonal' && !s.shapeSeparate },
+  { key: 'shapeColorTop', label: 'Triângulo do topo (atrás do logo)', type: 'color', showIf: (s) => s.layout === 'diagonal' && s.shapeSeparate },
   { key: 'shapeColorStrip', label: 'Faixa inferior', type: 'color', showIf: (s) => s.layout === 'diagonal' && s.shapeSeparate },
   { key: 'shapeColorCorner', label: 'Canto inferior direito', type: 'color', showIf: (s) => s.layout === 'diagonal' && s.shapeSeparate },
   { key: 'graphics', label: 'Ondas e arcos decorativos', type: 'toggle', showIf: (s) => s.layout === 'diagonal' },
@@ -429,6 +431,14 @@ function fieldHtml(f, obj) {
           ${chips.map((c) => `<button type="button" class="chip${c === v ? ' is-on' : ''}" style="background:${c}" data-key="${f.key}" data-val="${c}" title="${c}"></button>`).join('')}
         </div></div>`;
     }
+    case 'brandlink': {
+      const src = logoSrc(project, 'black');
+      return `<div class="brand-link">
+        <span class="brand-ico">${src ? `<img src="${src}" alt="" />` : ''}</span>
+        <span class="brand-link-text"><span class="brand-link-label">Marca no cabeçalho</span><span class="brand-name">${esc(project.brand || 'Sem nome')}</span></span>
+        <button type="button" class="btn btn-sm" data-open-brand>Trocar logo e nome</button>
+      </div>`;
+    }
     case 'brands':
       return `<div class="field"><span class="field-label">Marcas salvas</span>
         <div class="brand-list">${allBrands()
@@ -491,6 +501,7 @@ function bindPanel(root, target, isProject) {
     const obj = target();
     if (el.type === 'checkbox') obj[key] = el.checked;
     if (key === 'shapeSeparate' && el.checked) {
+      obj.shapeColorTop = obj.shapeColor;
       obj.shapeColorStrip = obj.shapeColor;
       obj.shapeColorCorner = obj.shapeColor;
     }
@@ -691,6 +702,41 @@ canvas.addEventListener('pointermove', (e) => {
   syncRange('photoY');
   changed({});
 });
+function openBrandTab() {
+  document.querySelector('[data-tab="tab-carousel"]').click();
+  const panel = document.getElementById('tab-carousel');
+  panel.scrollTop = 0;
+  const list = panel.querySelector('.brand-list');
+  if (list) {
+    list.classList.remove('is-flash');
+    void list.offsetWidth;
+    list.classList.add('is-flash');
+  }
+}
+els.inspector.addEventListener('click', (e) => {
+  if (e.target.closest('[data-open-brand]')) openBrandTab();
+});
+
+// clique (sem arrastar) na área do logo, no canto superior esquerdo do preview
+let downAt = null;
+canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('click', (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;
+  const r = canvas.getBoundingClientRect();
+  const k = W / r.width;
+  const x = (e.clientX - r.left) * k;
+  const y = (e.clientY - r.top) * k;
+  if (project.showHeader && y < 170 && x < 620) openBrandTab();
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (drag) return;
+  const r = canvas.getBoundingClientRect();
+  const k = W / r.width;
+  const overLogo = project.showHeader && (e.clientY - r.top) * k < 170 && (e.clientX - r.left) * k < 620;
+  canvas.classList.toggle('over-logo', overLogo);
+  canvas.title = overLogo ? 'Clique para trocar o logo e o nome' : '';
+});
+
 const endDrag = () => { drag = null; canvas.classList.remove('is-dragging'); };
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
@@ -738,6 +784,7 @@ document.querySelectorAll('[data-tab]').forEach((tab) => {
   tab.addEventListener('click', () => {
     document.querySelectorAll('[data-tab]').forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
     document.querySelectorAll('.tab-panel').forEach((p) => (p.hidden = p.id !== tab.dataset.tab));
+    renderInspector();
   });
 });
 

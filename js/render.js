@@ -215,7 +215,7 @@ function drawPhotoOrPlaceholder(ctx, img, slide, rect, t, preview, assets) {
     setFont(ctx, '500 30px Inter');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Escolha uma foto no painel', rect.x + rect.w / 2, rect.y + rect.h / 2);
+    ctx.fillText('Escolha uma foto no painel', rect.labelX ?? rect.x + rect.w / 2, rect.y + rect.h / 2);
     ctx.textAlign = 'left';
   }
 }
@@ -459,12 +459,31 @@ function drawWave(ctx, x, y, color) {
   ctx.stroke();
 }
 
+// Largura do triângulo do topo: 385 no padrão, maior quando logo + nome não cabem nele.
+function topTriangleWidth(ctx, project, assets) {
+  if (!project.showHeader) return 385;
+  const iconH = project.logoSize || 54;
+  const textSize = project.brandSize || 34;
+  let right = 64;
+  const src = logoSrc(project, 'white');
+  const logo = src ? assets.getImage(src) : null;
+  if (logo) right += Math.min(iconH * (logo.naturalWidth / logo.naturalHeight), 520) + Math.round(iconH * 0.3);
+  if (project.brand) {
+    setFont(ctx, `700 ${textSize}px "Plus Jakarta Sans"`, -0.025, textSize);
+    right += ctx.measureText(project.brand).width;
+  }
+  // a altura fica fixa (não invade o texto); só a largura cresce até a hipotenusa
+  // passar com folga pela base do cabeçalho
+  const y = 100 + Math.max(iconH, textSize) / 2;
+  return Math.max(385, Math.ceil((right + 34) / (1 - y / 465)));
+}
+
 // Triângulo azul do canto inferior direito: sempre por cima da foto.
 export function shapeColors(slide) {
   const main = slide.shapeColor || '#0071e3';
   const sep = slide.shapeSeparate;
   return {
-    top: main,
+    top: sep ? slide.shapeColorTop || main : main,
     strip: sep ? slide.shapeColorStrip || main : main,
     corner: sep ? slide.shapeColorCorner || main : main,
   };
@@ -476,10 +495,10 @@ function drawDiagonalCorner(ctx, slide) {
   ctx.fill();
 }
 
-function drawDiagonalGraphics(ctx, t, slide) {
+function drawDiagonalGraphics(ctx, t, slide, topW = 385) {
   const col = shapeColors(slide);
   ctx.fillStyle = col.top;
-  polygon(ctx, [[0, 0], [385, 0], [0, 465]]); ctx.fill();
+  polygon(ctx, [[0, 0], [topW, 0], [0, 465]]); ctx.fill();
   ctx.fillStyle = col.strip;
   // faixa paralela à borda diagonal da foto (830,0 → 330,1350), com respiro de 24px
   polygon(ctx, [[330, 1135], [386, 1135], [306, 1350], [250, 1350]]); ctx.fill();
@@ -665,7 +684,7 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     ctx.restore();
     regionTop = photoRect.y + photoRect.h + 56;
   } else if (slide.layout === 'diagonal') {
-    photoRect = { x: 330, y: 0, w: 750, h: H };
+    photoRect = { x: 330, y: 0, w: 750, h: H, labelX: 800 };
     if (img && assets.hasAlpha(slide.photo)) {
       // foto recortada: fundo escolhido na diagonal, grafismos, e a pessoa por cima
       ctx.save();
@@ -673,7 +692,7 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
       ctx.clip();
       drawBackdrop(ctx, slide, photoRect, assets);
       ctx.restore();
-      drawDiagonalGraphics(ctx, t, slide);
+      drawDiagonalGraphics(ctx, t, slide, topTriangleWidth(ctx, project, assets));
       drawCover(ctx, img, photoRect, slide.photoZoom, slide.photoX, slide.photoY);
     } else {
       ctx.save();
@@ -681,7 +700,7 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
       ctx.clip();
       drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview, assets);
       ctx.restore();
-      drawDiagonalGraphics(ctx, t, slide);
+      drawDiagonalGraphics(ctx, t, slide, topTriangleWidth(ctx, project, assets));
     }
     drawDiagonalCorner(ctx, slide);
     textX = 72;

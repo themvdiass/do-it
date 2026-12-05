@@ -11,10 +11,10 @@ Editor no navegador para montar posts e carrosséis do Instagram no padrão visu
 - **Fontes:** escolha a família do título e a do texto entre Plus Jakarta Sans, Inter, Ubuntu, Poppins, Montserrat, DM Sans, Manrope, Outfit, Playfair Display, DM Serif Display e Bebas Neue. Cada família só é baixada quando algum slide a usa.
 - **Foto recortada (PNG ou WebP com fundo transparente):** a transparência é mantida e, na capa diagonal, a pessoa fica por cima dos grafismos, abaixo só do texto e do triângulo azul do canto.
 - **Fundo atrás da pessoa recortada:** cinco fotos de ambientes (escritório, escritório à noite, barbearia, restaurante e restaurante à noite, em `assets/fundos/`), com escolha da parte visível da foto; uma cor livre ou uma imagem própria. Tudo começa nítido e o desfoque é ajustado no painel.
-- **Formas da capa diagonal:** triângulo do topo, faixa e canto podem ter uma cor só ou uma cor para cada.
+- **Formas da capa diagonal:** triângulo do topo, faixa e canto podem ter uma cor só ou uma cor para cada. O triângulo do topo alarga sozinho quando o logo e o nome não cabem nele.
 - **Texto sobre a foto:** brilho suave na cor do fundo (padrão), painel semitransparente atrás do bloco ou nenhum, para o texto não se perder na foto.
 - **Destaque no título:** escreva `*trecho*` para pintar o trecho de azul ou aplicar o marca-texto.
-- **Marca no cabeçalho:** a Vunno vem pronta para aplicar com um clique. Também dá para enviar um logo PNG próprio (com versão opcional para fundos escuros), trocar o nome e ajustar o tamanho do ícone e do nome. "Salvar marca atual" guarda a combinação para usar em qualquer projeto.
+- **Marca no cabeçalho** (aba "Marca e carrossel", pelo atalho no topo da aba Slide ou clicando no logo do preview): a Vunno vem pronta para aplicar com um clique. Também dá para enviar um logo PNG próprio (com versão opcional para fundos escuros), trocar o nome e ajustar o tamanho do ícone e do nome. "Salvar marca atual" guarda a combinação para usar em qualquer projeto.
 - **Carrossel:** cabeçalho com logo, contador `01 / 05`, rodapé com link, indicadores e o convite "Deslize". Cada item pode ser ligado ou desligado.
 - **Legenda do post:** texto do Instagram com contador de caracteres e de hashtags.
 
