@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=12';
-import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=12';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=13';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=13';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -13,6 +13,7 @@ function newSlide(over = {}) {
     layout: 'texto', theme: 'claro', titleFont: 'Plus Jakarta Sans', bodyFont: 'Inter',
     photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
     photoBg: 'escritorio', photoBgColor: '#1f3a5f', photoBgImage: null, photoBgBlur: 0,
+    shapeColor: '#0071e3', shapeSeparate: false, shapeColorStrip: '#0071e3', shapeColorCorner: '#0071e3',
     showText: true,
     eyebrow: '', title: '', body: '', cta: '', footnote: '',
     titleSize: 84, bodySize: 32, eyebrowSize: 22, textWidth: 100,
@@ -332,8 +333,13 @@ const SLIDE_FIELDS = [
   { key: 'photoHeight', label: 'Altura da foto', type: 'range', min: 25, max: 65, unit: '%', reset: 42, showIf: (s) => s.layout === 'foto-card' },
   { key: 'photoBg', label: 'Fundo atrás da pessoa', type: 'backdrop', showIf: (s) => photoLayout(s) && isCutout(s) },
   { key: 'photoBgColor', label: 'Cor do fundo', type: 'color', showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg === 'cor' },
-  { key: 'photoBgBlur', label: 'Desfoque do fundo', type: 'range', min: 0, max: 40, unit: 'px', reset: 0,
+  { key: 'photoBgBlur', label: 'Desfoque do fundo', type: 'range', min: 0, max: 60, unit: 'px', reset: 0,
     showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg !== 'cor' && s.photoBg !== 'nenhum' },
+  { section: 'Formas da capa', showIf: (s) => s.layout === 'diagonal' },
+  { key: 'shapeColor', label: 'Cor das formas', type: 'color', showIf: (s) => s.layout === 'diagonal' },
+  { key: 'shapeSeparate', label: 'Uma cor para cada forma', type: 'toggle', showIf: (s) => s.layout === 'diagonal' },
+  { key: 'shapeColorStrip', label: 'Faixa inferior', type: 'color', showIf: (s) => s.layout === 'diagonal' && s.shapeSeparate },
+  { key: 'shapeColorCorner', label: 'Canto inferior direito', type: 'color', showIf: (s) => s.layout === 'diagonal' && s.shapeSeparate },
   { key: 'graphics', label: 'Ondas e arcos decorativos', type: 'toggle', showIf: (s) => s.layout === 'diagonal' },
 
   { section: 'Legenda no slide' },
@@ -374,7 +380,7 @@ const PROJECT_FIELDS = [
 ];
 
 // Campos cuja mudança mostra ou esconde outros controles
-const STRUCTURAL = new Set(['layout', 'showText', 'showFooter', 'showSwipe', 'photo']);
+const STRUCTURAL = new Set(['layout', 'showText', 'showFooter', 'showSwipe', 'photo', 'shapeSeparate']);
 
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
@@ -481,6 +487,10 @@ function bindPanel(root, target, isProject) {
     if (!key) return;
     const obj = target();
     if (el.type === 'checkbox') obj[key] = el.checked;
+    if (key === 'shapeSeparate' && el.checked) {
+      obj.shapeColorStrip = obj.shapeColor;
+      obj.shapeColorCorner = obj.shapeColor;
+    }
     else if (el.type === 'range') {
       obj[key] = Number(el.value);
       const out = el.parentElement.querySelector('.range-val');
@@ -639,7 +649,7 @@ els.bgInput.addEventListener('change', async () => {
   if (!file || !file.type.startsWith('image/')) return;
   const data = await fileToDataUrl(file);
   await loadImage(data);
-  Object.assign(slide(), { photoBg: 'imagem', photoBgImage: data, photoBgBlur: 18 });
+  Object.assign(slide(), { photoBg: 'imagem', photoBgImage: data, photoBgBlur: 0 });
   changed({ structural: true });
 });
 

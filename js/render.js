@@ -142,9 +142,33 @@ export function backdropSrc(slide) {
 
 let scratch = null;
 // Desfoque que funciona em qualquer navegador: reduz a imagem e amplia de volta.
+// Navegadores com filtro de canvas (Chrome, Edge, Firefox) usam desfoque gaussiano real;
+// os demais caem no método de reduzir e ampliar a imagem.
+const canFilter = (() => {
+  try {
+    const c = document.createElement('canvas').getContext('2d');
+    c.filter = 'blur(2px)';
+    return c.filter === 'blur(2px)';
+  } catch {
+    return false;
+  }
+})();
+
 function drawBlurredCover(ctx, img, rect, blur) {
   if (blur <= 0) {
     drawCover(ctx, img, rect, 100, 0, 0);
+    return;
+  }
+  if (canFilter) {
+    // desenha com sobra nas bordas e recorta, para o desfoque não clarear os cantos
+    const m = blur * 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.clip();
+    ctx.filter = `blur(${blur}px)`;
+    drawCover(ctx, img, { x: rect.x - m, y: rect.y - m, w: rect.w + m * 2, h: rect.h + m * 2 }, 100, 0, 0);
+    ctx.restore();
     return;
   }
   const k = 1 + blur / 2.5;
@@ -408,16 +432,27 @@ function drawWave(ctx, x, y, color) {
 }
 
 // Triângulo azul do canto inferior direito: sempre por cima da foto.
-function drawDiagonalCorner(ctx) {
-  ctx.fillStyle = '#0071e3';
+export function shapeColors(slide) {
+  const main = slide.shapeColor || '#0071e3';
+  const sep = slide.shapeSeparate;
+  return {
+    top: main,
+    strip: sep ? slide.shapeColorStrip || main : main,
+    corner: sep ? slide.shapeColorCorner || main : main,
+  };
+}
+
+function drawDiagonalCorner(ctx, slide) {
+  ctx.fillStyle = shapeColors(slide).corner;
   polygon(ctx, [[1080, 1040], [1080, 1350], [960, 1350]]);
   ctx.fill();
 }
 
 function drawDiagonalGraphics(ctx, t, slide) {
-  const blue = '#0071e3';
-  ctx.fillStyle = blue;
+  const col = shapeColors(slide);
+  ctx.fillStyle = col.top;
   polygon(ctx, [[0, 0], [385, 0], [0, 465]]); ctx.fill();
+  ctx.fillStyle = col.strip;
   // faixa paralela à borda diagonal da foto (830,0 → 330,1350), com respiro de 24px
   polygon(ctx, [[330, 1135], [386, 1135], [306, 1350], [250, 1350]]); ctx.fill();
 
@@ -591,7 +626,7 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
       ctx.restore();
       drawDiagonalGraphics(ctx, t, slide);
     }
-    drawDiagonalCorner(ctx);
+    drawDiagonalCorner(ctx, slide);
     textX = 72;
     textW = 520 * (slide.textWidth / 100);
     regionTop = 380;
@@ -600,7 +635,8 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     const cutout = img && assets.hasAlpha(slide.photo);
     const lightBehind = cutout && (slide.photoBg === 'nenhum' || (slide.photoBg === 'cor' && isLight(slide.photoBgColor)));
     Object.assign(headerColors, {
-      logo: 'white', brand: '#ffffff', headerX: 64,
+      ...(isLight(shapeColors(slide).top) ? { logo: 'black', brand: '#050506' } : { logo: 'white', brand: '#ffffff' }),
+      headerX: 64,
       counter: lightBehind ? t.muted : '#ffffff', counterShadow: !lightBehind,
     });
   }
