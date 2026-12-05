@@ -8,11 +8,13 @@ Editor no navegador para montar posts e carrosséis do Instagram no padrão visu
 - **Tema:** claro (`#fbfaf9`), escuro (`#050506`) ou azul (`#0071e3`).
 - **Foto:** envio, zoom, posição (arrastando no preview ou nos controles), véu para leitura e altura do card.
 - **Legenda no slide:** sobretítulo, título, texto de apoio, chamada com seta e letras miúdas. Cada uma tem tamanho, largura, alinhamento e posição vertical próprios.
+- **Fontes:** escolha a família do título e a do texto entre Plus Jakarta Sans, Inter, Ubuntu, Poppins, Montserrat, DM Sans, Manrope, Outfit, Playfair Display, DM Serif Display e Bebas Neue. Cada família só é baixada quando algum slide a usa.
+- **Foto recortada (PNG ou WebP com fundo transparente):** a transparência é mantida e, na capa diagonal, a pessoa fica por cima dos grafismos, abaixo só do texto.
 - **Destaque no título:** escreva `*trecho*` para pintar o trecho de azul ou aplicar o marca-texto.
 - **Carrossel:** cabeçalho com logo, contador `01 / 05`, rodapé com link, indicadores e o convite "Deslize". Cada item pode ser ligado ou desligado.
 - **Legenda do post:** texto do Instagram com contador de caracteres e de hashtags.
 
-O preview é o próprio PNG: tudo é desenhado num canvas de 1080 × 1350 com as fontes reais (Plus Jakarta Sans, Inter e Ubuntu, em `fonts/`).
+O preview é o próprio PNG: tudo é desenhado num canvas de 1080 × 1350 com as fontes reais (arquivos .ttf em `fonts/`, todas com licença livre do Google Fonts).
 
 O projeto fica salvo no navegador. Use "Salvar arquivo" para guardar uma cópia em `.json` (com as fotos) e "Abrir projeto" para reabri-la.
 

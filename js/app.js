@@ -1,4 +1,4 @@
-import { W, H, drawSlide, usesPhoto } from './render.js';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES } from './render.js';
 import { loadProject, saveProject } from './storage.js';
 
 // ---------------------------------------------------------------------------
@@ -10,7 +10,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toStr
 function newSlide(over = {}) {
   return {
     id: uid(),
-    layout: 'texto', theme: 'claro', font: 'oficial',
+    layout: 'texto', theme: 'claro', titleFont: 'Plus Jakarta Sans', bodyFont: 'Inter',
     photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
     showText: true,
     eyebrow: '', title: '', body: '', cta: '', footnote: '',
@@ -60,27 +60,57 @@ const slide = () => project.slides[current];
 // Recursos (fontes, logos, fotos)
 // ---------------------------------------------------------------------------
 
-const FONTS = [
-  ['Plus Jakarta Sans', 'PlusJakartaSans-500.ttf', 500],
-  ['Plus Jakarta Sans', 'PlusJakartaSans-600.ttf', 600],
-  ['Plus Jakarta Sans', 'PlusJakartaSans-700.ttf', 700],
-  ['Plus Jakarta Sans', 'PlusJakartaSans-800.ttf', 800],
-  ['Inter', 'Inter-400.ttf', 400],
-  ['Inter', 'Inter-500.ttf', 500],
-  ['Inter', 'Inter-600.ttf', 600],
-  ['Inter', 'Inter-700.ttf', 700],
-  ['Ubuntu', 'Ubuntu-R.ttf', 400],
-  ['Ubuntu', 'Ubuntu-M.ttf', 500],
-  ['Ubuntu', 'Ubuntu-B.ttf', 700],
-];
+// Cada família é baixada só quando algum slide passa a usá-la.
+const fontLoads = new Map();
+const fontsReady = new Set();
+
+function ensureFamily(name) {
+  if (!FONT_FAMILIES[name]) return Promise.resolve();
+  if (fontLoads.has(name)) return fontLoads.get(name);
+  const f = FONT_FAMILIES[name];
+  const faces = f.variable
+    ? [new FontFace(name, `url(fonts/${f.variable})`, { weight: f.range })]
+    : Object.entries(f.files).map(([w, file]) => new FontFace(name, `url(fonts/${file})`, { weight: w }));
+  const p = Promise.all(faces.map((face) => face.load().then(() => document.fonts.add(face)))).then(() => {
+    fontsReady.add(name);
+  });
+  fontLoads.set(name, p);
+  return p;
+}
+
+const slideFamilies = (s) => [s.titleFont, s.bodyFont];
+
+// Garante as fontes do slide; se ainda não chegaram, redesenha quando chegarem.
+function fontsFor(s) {
+  const missing = slideFamilies(s).filter((n) => FONT_FAMILIES[n] && !fontsReady.has(n));
+  if (missing.length) Promise.all(missing.map(ensureFamily)).then(() => scheduleRender(true)).catch(() => {});
+  return missing.length === 0;
+}
+
+// Detecta se a imagem tem áreas transparentes (foto recortada).
+function detectAlpha(img) {
+  const size = 160;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const cx = c.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(img, 0, 0, size, size);
+  const data = cx.getImageData(0, 0, size, size).data;
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true;
+  return false;
+}
 
 const imageCache = new Map();
 function loadImage(src) {
   if (imageCache.has(src)) return imageCache.get(src).promise;
   const img = new Image();
-  const entry = { img, ready: false };
+  const entry = { img, ready: false, alpha: false };
   entry.promise = new Promise((resolve, reject) => {
-    img.onload = () => { entry.ready = true; resolve(img); };
+    img.onload = () => {
+      entry.alpha = !src.startsWith('data:image/jpeg') && detectAlpha(img);
+      entry.ready = true;
+      resolve(img);
+    };
     img.onerror = reject;
   });
   img.src = src;
@@ -96,16 +126,14 @@ const assets = {
     loadImage(src).then(() => scheduleRender(true)).catch(() => {});
     return null;
   },
+  hasAlpha(src) {
+    return !!imageCache.get(src)?.alpha;
+  },
 };
 
 async function loadResources() {
-  await Promise.all(
-    FONTS.map(async ([family, file, weight]) => {
-      const face = new FontFace(family, `url(fonts/${file})`, { weight: String(weight) });
-      await face.load();
-      document.fonts.add(face);
-    })
-  );
+  // Jakarta e Inter são usadas no cabeçalho e no rodapé de todo slide
+  await Promise.all([ensureFamily('Plus Jakarta Sans'), ensureFamily('Inter')]);
   const [black, white] = await Promise.all([loadImage('assets/logo-black.png'), loadImage('assets/logo-white.png')]);
   assets.logos = { black, white };
 }
@@ -167,6 +195,7 @@ function scheduleRender(allThumbs = false) {
 
 let lastPhotoRect = null;
 function renderMain() {
+  fontsFor(slide());
   const info = drawSlide(ctx, {
     slide: slide(), project, index: current, total: project.slides.length, assets, preview: true,
   });
@@ -184,6 +213,7 @@ const offCtx = offscreen.getContext('2d');
 function renderThumbs() {
   project.slides.forEach((s, i) => {
     if (!thumbsDirty.has(s.id)) return;
+    fontsFor(s);
     const thumb = els.slideList.querySelector(`[data-id="${s.id}"] canvas`);
     if (!thumb) return;
     drawSlide(offCtx, { slide: s, project, index: i, total: project.slides.length, assets, preview: true });
@@ -249,7 +279,7 @@ $('#add-slide').addEventListener('click', () => {
   const base = slide();
   // novo slide herda o estilo do atual, com texto em branco
   project.slides.splice(current + 1, 0, newSlide({
-    theme: base.theme, font: base.font, align: base.align, vpos: base.vpos, highlight: base.highlight,
+    theme: base.theme, titleFont: base.titleFont, bodyFont: base.bodyFont, align: base.align, vpos: base.vpos, highlight: base.highlight,
     titleSize: base.titleSize, bodySize: base.bodySize, eyebrowSize: base.eyebrowSize,
     title: 'Novo slide',
   }));
@@ -263,6 +293,8 @@ $('#add-slide').addEventListener('click', () => {
 
 const photoLayout = (s) => usesPhoto(s);
 const hasText = (s) => s.showText;
+
+const FONT_OPTIONS = Object.keys(FONT_FAMILIES).map((n) => [n, FONT_FAMILIES[n].serif ? `${n} (serifa)` : n]);
 
 const SLIDE_FIELDS = [
   { section: 'Layout' },
@@ -294,7 +326,8 @@ const SLIDE_FIELDS = [
   { key: 'align', label: 'Alinhamento', type: 'seg', options: [['left', 'Esquerda'], ['center', 'Centro']], showIf: (s) => hasText(s) && s.layout !== 'diagonal' },
   { key: 'vpos', label: 'Posição vertical', type: 'seg', options: [['top', 'Topo'], ['center', 'Meio'], ['bottom', 'Base']], showIf: hasText },
   { key: 'highlight', label: 'Destaque do título', type: 'seg', options: [['cor', 'Cor'], ['marca', 'Marca-texto'], ['nenhum', 'Nenhum']], showIf: hasText },
-  { key: 'font', label: 'Tipografia', type: 'seg', options: [['oficial', 'Jakarta + Inter'], ['leve', 'Ubuntu']], showIf: hasText },
+  { key: 'titleFont', label: 'Fonte do título', type: 'select', options: FONT_OPTIONS, showIf: hasText },
+  { key: 'bodyFont', label: 'Fonte do texto', type: 'select', options: FONT_OPTIONS, showIf: hasText },
 ];
 
 const PROJECT_FIELDS = [
@@ -330,6 +363,10 @@ function fieldHtml(f, obj) {
         <span class="field-label">${f.label}<button type="button" class="range-val" data-reset="${f.key}" title="Clique para voltar ao padrão">${v}${f.unit}</button></span>
         <input type="range" min="${f.min}" max="${f.max}" step="1" value="${v}" data-key="${f.key}" data-unit="${f.unit}" />
       </div>`;
+    case 'select':
+      return `<label class="field"><span class="field-label">${f.label}</span><select data-key="${f.key}">${f.options
+        .map(([val, lab]) => `<option value="${esc(val)}" ${v === val ? 'selected' : ''}>${esc(lab)}</option>`)
+        .join('')}</select></label>`;
     case 'toggle':
       return `<label class="field toggle"><input type="checkbox" data-key="${f.key}" ${v ? 'checked' : ''} /><span class="switch"></span><span>${f.label}</span></label>`;
     case 'text':
@@ -425,8 +462,9 @@ async function fileToDataUrl(file) {
     const cx = c.getContext('2d');
     cx.imageSmoothingQuality = 'high';
     cx.drawImage(img, 0, 0, c.width, c.height);
-    const isPng = file.type === 'image/png';
-    return c.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.92);
+    // fotos recortadas (com transparência) continuam PNG; as demais viram JPEG leve
+    const keepAlpha = file.type !== 'image/jpeg' && detectAlpha(c);
+    return c.toDataURL(keepAlpha ? 'image/png' : 'image/jpeg', 0.92);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -538,6 +576,7 @@ async function exportSlide(i) {
   // garante que a foto está decodificada antes de desenhar
   const s = project.slides[i];
   if (s.photo) await loadImage(s.photo);
+  await Promise.all(slideFamilies(s).map(ensureFamily));
   drawSlide(offCtx, { slide: s, project, index: i, total: project.slides.length, assets, preview: false });
   const blob = await new Promise((res) => offscreen.toBlob(res, 'image/png'));
   const name = project.slides.length > 1
@@ -622,9 +661,16 @@ function queueSave() {
   }, 500);
 }
 
+function migrateSlide(s) {
+  const out = newSlide({ ...s });
+  if (s.font === 'leve' && !s.titleFont) Object.assign(out, { titleFont: 'Ubuntu', bodyFont: 'Ubuntu' });
+  delete out.font;
+  return out;
+}
+
 function setProject(p) {
   const base = defaultProject();
-  project = { ...base, ...p, slides: p.slides.map((s) => newSlide({ ...s })) };
+  project = { ...base, ...p, slides: p.slides.map(migrateSlide) };
   current = 0;
   els.projectName.value = project.name;
   els.caption.value = project.caption || '';

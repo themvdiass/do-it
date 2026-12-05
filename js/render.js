@@ -22,20 +22,26 @@ export const THEMES = {
   },
 };
 
-const TYPE = {
-  oficial: {
-    title: (s) => `800 ${s}px "Plus Jakarta Sans"`, titleLS: -0.035, titleLH: 1.06,
-    body: (s, hl) => `${hl ? 600 : 400} ${s}px Inter`, bodyLS: 0,
-    eyebrow: (s) => `700 ${s}px Inter`,
-    cta: (s) => `600 ${s}px Inter`,
-  },
-  leve: {
-    title: (s) => `700 ${s}px Ubuntu`, titleLS: -0.02, titleLH: 1.08,
-    body: (s, hl) => `${hl ? 500 : 400} ${s}px Ubuntu`, bodyLS: 0,
-    eyebrow: (s) => `500 ${s}px Ubuntu`,
-    cta: (s) => `500 ${s}px Ubuntu`,
-  },
+// Famílias disponíveis. "title" é o peso usado no título; ls e lh ajustam
+// espaçamento entre letras e entre linhas para cada desenho de letra.
+const w4 = (prefix, weights) => Object.fromEntries(weights.map((w) => [w, `${prefix}-${w}.ttf`]));
+
+export const FONT_FAMILIES = {
+  'Plus Jakarta Sans': { files: w4('PlusJakartaSans', [400, 500, 600, 700, 800]), title: 800, ls: -0.035, lh: 1.06 },
+  Inter: { files: w4('Inter', [400, 500, 600, 700, 800]), title: 800, ls: -0.03, lh: 1.08 },
+  Ubuntu: { variable: 'Ubuntu-Variable.ttf', range: '300 700', title: 700, ls: -0.02, lh: 1.08 },
+  Poppins: { files: w4('Poppins', [400, 600, 700, 800]), title: 700, ls: -0.025, lh: 1.1 },
+  Montserrat: { files: w4('Montserrat', [400, 600, 700, 800]), title: 800, ls: -0.03, lh: 1.08 },
+  'DM Sans': { files: w4('DMSans', [400, 600, 700, 800]), title: 700, ls: -0.035, lh: 1.06 },
+  Manrope: { files: w4('Manrope', [400, 600, 700, 800]), title: 800, ls: -0.03, lh: 1.08 },
+  Outfit: { files: w4('Outfit', [400, 600, 700, 800]), title: 700, ls: -0.02, lh: 1.06 },
+  'Playfair Display': { files: w4('PlayfairDisplay', [400, 600, 700, 800]), title: 700, ls: -0.01, lh: 1.1, serif: true },
+  'DM Serif Display': { files: w4('DMSerifDisplay', [400]), title: 400, ls: -0.01, lh: 1.08, serif: true },
+  'Bebas Neue': { files: w4('BebasNeue', [400]), title: 400, ls: 0.01, lh: 0.95 },
 };
+
+const fam = (name) => FONT_FAMILIES[name] || FONT_FAMILIES['Plus Jakarta Sans'];
+const css = (name, weight, size) => `${weight} ${size}px "${name}", "Plus Jakarta Sans", sans-serif`;
 
 export const usesPhoto = (slide) => slide.layout !== 'texto';
 
@@ -347,23 +353,26 @@ function drawDiagonalGraphics(ctx, t, slide) {
 // ---------------------------------------------------------------------------
 
 function buildTextBlock(ctx, slide, t, maxW) {
-  const ty = TYPE[slide.font] || TYPE.oficial;
+  const titleName = FONT_FAMILIES[slide.titleFont] ? slide.titleFont : 'Plus Jakarta Sans';
+  const titleFam = fam(titleName);
+  const bodyName = FONT_FAMILIES[slide.bodyFont] ? slide.bodyFont : 'Inter';
+  const ty = { cta: (s) => css(bodyName, 600, s) };
   const hlMode = slide.highlight;
   const items = [];
 
   if (slide.eyebrow.trim()) {
     const size = slide.eyebrowSize;
     const style = {
-      size, lh: 1.3, ls: slide.font === 'leve' ? 0.12 : 0.16,
-      fontFor: () => ty.eyebrow(size), color: t.accent,
+      size, lh: 1.3, ls: 0.16,
+      fontFor: () => css(bodyName, 700, size), color: t.accent,
     };
     items.push({ style, text: slide.eyebrow.toUpperCase().replace(/\*/g, ''), gap: 0 });
   }
   if (slide.title.trim()) {
     const size = slide.titleSize;
     const style = {
-      size, lh: ty.titleLH, ls: ty.titleLS,
-      fontFor: (hl) => ty.title(size, hl), color: t.fg,
+      size, lh: titleFam.lh, ls: titleFam.ls,
+      fontFor: () => css(titleName, titleFam.title, size), color: t.fg,
       hlColor: hlMode === 'cor' ? t.accent : null,
       marker: hlMode === 'marca' ? t.mark : null,
     };
@@ -372,8 +381,8 @@ function buildTextBlock(ctx, slide, t, maxW) {
   if (slide.body.trim()) {
     const size = slide.bodySize;
     const style = {
-      size, lh: 1.42, ls: ty.bodyLS,
-      fontFor: (hl) => ty.body(size, hl), color: t.muted, hlColor: t.fg,
+      size, lh: 1.42, ls: 0,
+      fontFor: (hl) => css(bodyName, hl ? 600 : 400, size), color: t.muted, hlColor: t.fg,
     };
     items.push({ style, text: slide.body, gap: items.length ? Math.round(size * 0.8) : 0 });
   }
@@ -390,18 +399,18 @@ function buildTextBlock(ctx, slide, t, maxW) {
   return { items, cta, height, ty };
 }
 
-function drawTextBlock(ctx, block, slide, t, x, y, maxW) {
+function drawTextBlock(ctx, block, align, t, x, y, maxW) {
   let cy = y;
   for (const it of block.items) {
     cy += it.gap;
-    drawRich(ctx, it.laid, it.style, x, cy, maxW, slide.align);
+    drawRich(ctx, it.laid, it.style, x, cy, maxW, align);
     cy += it.laid.height;
   }
   if (block.cta) {
     const { size, text, w, gap } = block.cta;
     cy += gap;
     const mid = cy + (size * 1.3) / 2;
-    const sx = slide.align === 'center' ? x + (maxW - w) / 2 : x;
+    const sx = align === 'center' ? x + (maxW - w) / 2 : x;
     setFont(ctx, block.ty.cta(size), 0, size);
     ctx.fillStyle = t.accent;
     ctx.textBaseline = 'middle';
@@ -481,20 +490,33 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     regionTop = photoRect.y + photoRect.h + 56;
   } else if (slide.layout === 'diagonal') {
     photoRect = { x: 330, y: 0, w: 750, h: H };
-    ctx.save();
-    polygon(ctx, DIAG_PHOTO);
-    ctx.clip();
-    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview);
-    ctx.restore();
-    drawDiagonalGraphics(ctx, t, slide);
+    if (img && assets.hasAlpha(slide.photo)) {
+      // foto recortada: grafismos atrás, pessoa por cima de tudo (menos o texto)
+      drawDiagonalGraphics(ctx, t, slide);
+      drawCover(ctx, img, photoRect, slide.photoZoom, slide.photoX, slide.photoY);
+    } else {
+      ctx.save();
+      polygon(ctx, DIAG_PHOTO);
+      ctx.clip();
+      drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview);
+      ctx.restore();
+      drawDiagonalGraphics(ctx, t, slide);
+    }
     textX = 72;
     textW = 520 * (slide.textWidth / 100);
     regionTop = 380;
     regionBottom = 1080;
-    Object.assign(headerColors, { logo: 'white', brand: '#ffffff', counter: '#ffffff', counterShadow: true, headerX: 64 });
+    const cutout = img && assets.hasAlpha(slide.photo);
+    Object.assign(headerColors, {
+      logo: 'white', brand: '#ffffff', headerX: 64,
+      // com recorte o canto direito é o fundo claro; sem recorte é a foto
+      counter: cutout ? t.muted : '#ffffff', counterShadow: !cutout,
+    });
   }
 
-  if (slide.align === 'center' && slide.layout !== 'diagonal') textX = (W - textW) / 2;
+  // na capa diagonal o texto é sempre alinhado à esquerda, como no padrão Vunno
+  const align = slide.layout === 'diagonal' ? 'left' : slide.align;
+  if (align === 'center') textX = (W - textW) / 2;
 
   // ---- letras miúdas (sempre no rodapé, acima da divisória)
   let footnoteTop = showFooter ? FOOT_DIV_Y : H - PAD + 20;
@@ -524,7 +546,7 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     if (block.height > avail + 1) overflow = true;
     // a largura também pode estourar (palavra única maior que a área)
     for (const it of block.items) if (it.laid.lines.some((l) => l.w > textW + 1)) overflow = true;
-    drawTextBlock(ctx, block, slide, t, textX, y, textW);
+    drawTextBlock(ctx, block, align, t, textX, y, textW);
   }
 
   // ---- cabeçalho e rodapé por cima de tudo
