@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, isPhoneLayout, clampPhone, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=21';
-import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=21';
+import { W, H, drawSlide, usesPhoto, isPhoneLayout, clampPhone, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=22';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=22';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -14,7 +14,7 @@ function newSlide(over = {}) {
     photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
     photoBg: 'escritorio', photoBgColor: '#1f3a5f', photoBgImage: null, photoBgBlur: 0, photoBgX: 0,
     shapeColor: '#0071e3', shapeSeparate: false, shapeColorTop: '#0071e3', shapeColorStrip: '#0071e3', shapeColorCorner: '#0071e3',
-    phoneSize: 100, phoneX: 0, phoneY: 0, phoneColor: 'preto', phoneIsland: true, phoneGlow: true, dragTarget: 'tela',
+    phoneSize: 100, phoneX: 0, phoneY: 0, phoneColor: 'preto', phoneIsland: true, dragTarget: 'tela',
     showText: true,
     eyebrow: '', title: '', body: '', items: '', cta: '', ctaStyle: 'seta', footnote: '',
     urlPill: false, footerRight: '',
@@ -351,8 +351,6 @@ const SLIDE_FIELDS = [
   { key: 'phoneY', label: 'Posição vertical', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: isPhone },
   { key: 'phoneColor', label: 'Cor do aparelho', type: 'seg', options: [['preto', 'Preto'], ['prata', 'Prata'], ['branco', 'Branco']], showIf: isPhone },
   { key: 'phoneIsland', label: 'Ilha da câmera no topo da tela', type: 'toggle', showIf: isPhone },
-  { key: 'phoneGlow', label: 'Brilho atrás do celular', type: 'toggle', showIf: isPhone },
-  { key: 'shapeColor', label: 'Cor do brilho', type: 'color', showIf: (s) => isPhone(s) && s.phoneGlow },
   { key: 'photoBg', label: 'Fundo atrás da pessoa', type: 'backdrop', showIf: (s) => photoLayout(s) && isCutout(s) },
   { key: 'photoBgColor', label: 'Cor do fundo', type: 'color', showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg === 'cor' },
   { key: 'photoBgX', label: 'Parte da foto visível', type: 'range', min: -100, max: 100, unit: '', reset: 0,
@@ -415,7 +413,7 @@ const PROJECT_FIELDS = [
 ];
 
 // Campos cuja mudança mostra ou esconde outros controles
-const STRUCTURAL = new Set(['layout', 'showText', 'showFooter', 'showSwipe', 'photo', 'shapeSeparate', 'phoneGlow']);
+const STRUCTURAL = new Set(['layout', 'showText', 'showFooter', 'showSwipe', 'photo', 'shapeSeparate']);
 
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
@@ -950,7 +948,7 @@ function queueSave() {
   }, 500);
 }
 
-const BOOL_SLIDE = ['showText', 'graphics', 'shapeSeparate', 'phoneIsland', 'phoneGlow', 'urlPill'];
+const BOOL_SLIDE = ['showText', 'graphics', 'shapeSeparate', 'phoneIsland', 'urlPill'];
 const BOOL_PROJECT = ['showHeader', 'showCounter', 'showFooter', 'showDots', 'showSwipe'];
 const fixBool = (obj, keys) => keys.forEach((k) => { if (typeof obj[k] === 'string') obj[k] = true; });
 

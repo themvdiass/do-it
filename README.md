@@ -5,7 +5,7 @@ Editor no navegador para montar posts e carrosséis do Instagram no padrão visu
 ## O que dá para ajustar
 
 - **Layout por slide:** só texto, foto de fundo, foto + texto (card), foto no topo (dissolvendo no fundo), capa diagonal, celular abaixo do texto ou texto ao lado do celular.
-- **Celular:** o aparelho é desenhado no próprio slide e a imagem enviada vira a tela aberta. Dá para mudar tamanho, posição e cor do aparelho, a ilha da câmera e o brilho atrás dele. A imagem da tela tem zoom e posição, sempre cobrindo a tela inteira (não sobra borda), e o celular não sai do slide. No preview, o arraste move a imagem da tela ou o aparelho, conforme a opção escolhida.
+- **Celular:** o aparelho é desenhado no próprio slide e a imagem enviada vira a tela aberta. Dá para mudar tamanho, posição e cor do aparelho e ligar ou desligar a ilha da câmera. A imagem da tela tem zoom e posição, sempre cobrindo a tela inteira (não sobra borda), e o celular não sai do slide. No preview, o arraste move a imagem da tela ou o aparelho, conforme a opção escolhida.
 - **Tema:** claro (`#fbfaf9`), escuro (`#050506`) ou azul (`#0071e3`).
 - **Foto:** envio, zoom, posição (arrastando no preview ou nos controles), véu para leitura e altura do card.
 - **Legenda no slide:** sobretítulo, título, texto de apoio, lista de destaques (título e descrição com barra azul), chamada como link com seta ou botão, e letras miúdas. Cada uma tem tamanho, largura, alinhamento e posição vertical próprios.

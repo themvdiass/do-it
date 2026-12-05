@@ -624,20 +624,6 @@ export function clampPhone(slide, img) {
   return before !== [slide.phoneX, slide.phoneY, slide.photoX, slide.photoY, slide.photoZoom].join();
 }
 
-function drawPhoneGlow(ctx, g, slide) {
-  const cx = g.x + g.w / 2;
-  const cy = g.y + g.h * 0.42;
-  const r = g.w * 1.2;
-  const col = /^#[0-9a-f]{6}$/i.test(slide.shapeColor || '') ? slide.shapeColor : '#0071e3';
-  const dark = slide.theme !== 'claro';
-  const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-  grd.addColorStop(0, rgba(col, dark ? 0.55 : 0.24));
-  grd.addColorStop(0.5, rgba(col, dark ? 0.18 : 0.08));
-  grd.addColorStop(1, rgba(col, 0));
-  ctx.fillStyle = grd;
-  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-}
-
 function drawPhone(ctx, slide, g, img, t, preview) {
   const c = PHONE_COLORS[slide.phoneColor] || PHONE_COLORS.preto;
   const R = g.w * 0.155;
@@ -652,15 +638,10 @@ function drawPhone(ctx, slide, g, img, t, preview) {
   roundRect(ctx, g.x + g.w - bw, g.y + g.h * 0.27, bw * 2, g.h * 0.11, bw);
   ctx.fill();
 
-  // corpo com sombra
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.3)';
-  ctx.shadowBlur = g.w * 0.12;
-  ctx.shadowOffsetY = g.w * 0.04;
+  // corpo, sem sombra nem brilho em volta
   ctx.fillStyle = c.body;
   roundRect(ctx, g.x, g.y, g.w, g.h, R);
   ctx.fill();
-  ctx.restore();
 
   // aro claro e moldura preta da tela
   const lw = Math.max(2, g.w * 0.006);
@@ -996,7 +977,6 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     regionTop = ph + 10;
   } else if (isPhoneLayout(slide)) {
     phone = phoneGeom(slide);
-    if (slide.phoneGlow) drawPhoneGlow(ctx, phone, slide);
     drawPhone(ctx, slide, phone, img, t, preview);
     if (slide.layout === 'celular') {
       regionBottom = phone.y - 48;
