@@ -128,11 +128,10 @@ function drawCover(ctx, img, rect, zoomPct, ox, oy) {
 
 export const BACKDROPS = [
   ['escritorio', 'Escritório'],
-  ['cidade-noite', 'Cidade à noite'],
-  ['cafe', 'Café'],
+  ['escritorio-noite', 'Escritório à noite'],
   ['barbearia', 'Barbearia'],
-  ['parque', 'Parque'],
-  ['estudio', 'Estúdio'],
+  ['restaurante', 'Restaurante'],
+  ['restaurante-noite', 'Restaurante à noite'],
 ];
 
 export function backdropSrc(slide) {
@@ -154,20 +153,28 @@ const canFilter = (() => {
   }
 })();
 
-function drawBlurredCover(ctx, img, rect, blur) {
+// posX de -100 (mostra o lado esquerdo da foto) a 100 (lado direito)
+function panX(img, rect, posX) {
+  const s = Math.max(rect.w / img.naturalWidth, rect.h / img.naturalHeight);
+  const overflow = img.naturalWidth * s - rect.w;
+  return (-(posX || 0) / 100) * (overflow / 2);
+}
+
+function drawBlurredCover(ctx, img, rect, blur, posX = 0) {
   if (blur <= 0) {
-    drawCover(ctx, img, rect, 100, 0, 0);
+    drawCover(ctx, img, rect, 100, panX(img, rect, posX), 0);
     return;
   }
   if (canFilter) {
     // desenha com sobra nas bordas e recorta, para o desfoque não clarear os cantos
     const m = blur * 2;
+    const big = { x: rect.x - m, y: rect.y - m, w: rect.w + m * 2, h: rect.h + m * 2 };
     ctx.save();
     ctx.beginPath();
     ctx.rect(rect.x, rect.y, rect.w, rect.h);
     ctx.clip();
     ctx.filter = `blur(${blur}px)`;
-    drawCover(ctx, img, { x: rect.x - m, y: rect.y - m, w: rect.w + m * 2, h: rect.h + m * 2 }, 100, 0, 0);
+    drawCover(ctx, img, big, 100, panX(img, big, posX), 0);
     ctx.restore();
     return;
   }
@@ -178,7 +185,7 @@ function drawBlurredCover(ctx, img, rect, blur) {
   scratch.width = w;
   scratch.height = h;
   const sx = scratch.getContext('2d');
-  drawCover(sx, img, { x: 0, y: 0, w, h }, 100, 0, 0);
+  drawCover(sx, img, { x: 0, y: 0, w, h }, 100, panX(img, { w, h }, posX), 0);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(scratch, 0, 0, w, h, rect.x, rect.y, rect.w, rect.h);
@@ -192,7 +199,7 @@ function drawBackdrop(ctx, slide, rect, assets) {
   }
   const src = backdropSrc(slide);
   const img = src && assets.getImage(src);
-  if (img) drawBlurredCover(ctx, img, rect, slide.photoBgBlur || 0);
+  if (img) drawBlurredCover(ctx, img, rect, slide.photoBgBlur || 0, slide.photoBgX || 0);
 }
 
 function drawPhotoOrPlaceholder(ctx, img, slide, rect, t, preview, assets) {

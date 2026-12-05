@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=13';
-import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=13';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=14';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=14';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -12,7 +12,7 @@ function newSlide(over = {}) {
     id: uid(),
     layout: 'texto', theme: 'claro', titleFont: 'Plus Jakarta Sans', bodyFont: 'Inter',
     photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
-    photoBg: 'escritorio', photoBgColor: '#1f3a5f', photoBgImage: null, photoBgBlur: 0,
+    photoBg: 'escritorio', photoBgColor: '#1f3a5f', photoBgImage: null, photoBgBlur: 0, photoBgX: 0,
     shapeColor: '#0071e3', shapeSeparate: false, shapeColorStrip: '#0071e3', shapeColorCorner: '#0071e3',
     showText: true,
     eyebrow: '', title: '', body: '', cta: '', footnote: '',
@@ -333,6 +333,8 @@ const SLIDE_FIELDS = [
   { key: 'photoHeight', label: 'Altura da foto', type: 'range', min: 25, max: 65, unit: '%', reset: 42, showIf: (s) => s.layout === 'foto-card' },
   { key: 'photoBg', label: 'Fundo atrás da pessoa', type: 'backdrop', showIf: (s) => photoLayout(s) && isCutout(s) },
   { key: 'photoBgColor', label: 'Cor do fundo', type: 'color', showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg === 'cor' },
+  { key: 'photoBgX', label: 'Parte da foto visível', type: 'range', min: -100, max: 100, unit: '', reset: 0,
+    showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg !== 'cor' && s.photoBg !== 'nenhum' },
   { key: 'photoBgBlur', label: 'Desfoque do fundo', type: 'range', min: 0, max: 60, unit: 'px', reset: 0,
     showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg !== 'cor' && s.photoBg !== 'nenhum' },
   { section: 'Formas da capa', showIf: (s) => s.layout === 'diagonal' },
@@ -841,6 +843,8 @@ function migrateSlide(s) {
   const out = newSlide({ ...s });
   if (s.font === 'leve' && !s.titleFont) Object.assign(out, { titleFont: 'Ubuntu', bodyFont: 'Ubuntu' });
   delete out.font;
+  const presets = BACKDROPS.map(([id]) => id);
+  if (!['cor', 'imagem', 'nenhum', ...presets].includes(out.photoBg)) out.photoBg = 'escritorio';
   return out;
 }
 
