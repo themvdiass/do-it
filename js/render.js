@@ -567,10 +567,20 @@ function drawDiagonalGraphics(ctx, t, slide, topW = 385) {
 
 const PHONE_RATIO = 2.06;
 const PHONE_COLORS = {
-  preto: { body: '#1d1d21', rim: '#55555d', btn: '#2c2c32' },
-  prata: { body: '#d9dadf', rim: '#f6f6f8', btn: '#babbc2' },
-  branco: { body: '#f3f3f5', rim: '#ffffff', btn: '#d6d7dc' },
+  preto: { body: '#1d1d21', rim: '#55555d', btn: '#2c2c32', side: ['#3a3a41', '#0c0c0f'] },
+  prata: { body: '#d9dadf', rim: '#f6f6f8', btn: '#babbc2', side: ['#e6e7eb', '#8e8f96'] },
+  branco: { body: '#f3f3f5', rim: '#ffffff', btn: '#d6d7dc', side: ['#ffffff', '#b4b5bb'] },
 };
+
+// Inclinações prontas: [giro lateral, inclinação para trás, rotação]
+export const PHONE_POSES = {
+  reto: [0, 0, 0],
+  esquerda: [-28, 6, 4],
+  direita: [28, 6, -4],
+  deitado: [0, 34, 0],
+};
+
+const hasTilt = (s) => !!(s.phoneTiltY || s.phoneTiltX || s.phoneRotate);
 
 // Posição padrão do celular em cada modelo, sem os ajustes do usuário
 function phoneBase(slide) {
@@ -689,6 +699,155 @@ function drawPhone(ctx, slide, g, img, t, preview) {
     roundRect(ctx, g.x + (g.w - iw) / 2, sr.y + g.w * 0.028, iw, ih, ih / 2);
     ctx.fill();
   }
+}
+
+// ---- Celular em 3D: o aparelho é desenhado reto num canvas à parte e
+// projetado com perspectiva por uma malha de triângulos.
+
+let phoneBuf = null;
+
+// Função que leva um ponto do celular reto (coordenadas do slide, z = profundidade) ao slide.
+function phoneProjector(g, slide) {
+  const cx = g.x + g.w / 2;
+  const cy = g.y + g.h / 2;
+  const ay = ((slide.phoneTiltY || 0) * Math.PI) / 180;
+  const ax = ((slide.phoneTiltX || 0) * Math.PI) / 180;
+  const az = ((slide.phoneRotate || 0) * Math.PI) / 180;
+  const [sy, cyy, sx, cxx, sz, czz] = [Math.sin(ay), Math.cos(ay), Math.sin(ax), Math.cos(ax), Math.sin(az), Math.cos(az)];
+  const d = g.h * 2.4; // distância da câmera: perspectiva suave, como foto de produto
+  return (x, y, z = 0) => {
+    let px = x - cx;
+    let py = y - cy;
+    let pz = z;
+    [px, py] = [px * czz - py * sz, px * sz + py * czz];
+    [px, pz] = [px * cyy + pz * sy, -px * sy + pz * cyy];
+    [py, pz] = [py * cxx - pz * sx, py * sx + pz * cxx];
+    const k = d / (d - pz);
+    return [cx + px * k, cy + py * k];
+  };
+}
+
+// Contorno do corpo (retângulo arredondado) como lista de pontos
+function phoneOutline(g, R, per = 10) {
+  const pts = [];
+  const corners = [
+    [g.x + g.w - R, g.y + R, -Math.PI / 2], [g.x + g.w - R, g.y + g.h - R, 0],
+    [g.x + R, g.y + g.h - R, Math.PI / 2], [g.x + R, g.y + R, Math.PI],
+  ];
+  for (const [cx, cy, a0] of corners) {
+    for (let i = 0; i <= per; i++) {
+      const a = a0 + (i / per) * (Math.PI / 2);
+      pts.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
+    }
+  }
+  return pts;
+}
+
+// Desenha um triângulo da imagem de origem (s*) no triângulo de destino (d*).
+function drawTri(ctx, img, s0, s1, s2, d0, d1, d2) {
+  const den = (s1[0] - s0[0]) * (s2[1] - s0[1]) - (s2[0] - s0[0]) * (s1[1] - s0[1]);
+  if (!den) return;
+  const du1 = d1[0] - d0[0], du2 = d2[0] - d0[0], dv1 = d1[1] - d0[1], dv2 = d2[1] - d0[1];
+  const sx1 = s1[0] - s0[0], sx2 = s2[0] - s0[0], sy1 = s1[1] - s0[1], sy2 = s2[1] - s0[1];
+  const a = (du1 * sy2 - du2 * sy1) / den;
+  const c = (du2 * sx1 - du1 * sx2) / den;
+  const b = (dv1 * sy2 - dv2 * sy1) / den;
+  const d = (dv2 * sx1 - dv1 * sx2) / den;
+  const e = d0[0] - a * s0[0] - c * s0[1];
+  const f = d0[1] - b * s0[0] - d * s0[1];
+  // recorte um pouco maior que o triângulo para não aparecer emenda entre eles
+  const mx = (d0[0] + d1[0] + d2[0]) / 3;
+  const my = (d0[1] + d1[1] + d2[1]) / 3;
+  const grow = (p) => {
+    const vx = p[0] - mx, vy = p[1] - my;
+    const l = Math.hypot(vx, vy) || 1;
+    return [p[0] + (vx / l) * 0.8, p[1] + (vy / l) * 0.8];
+  };
+  const [g0, g1, g2] = [grow(d0), grow(d1), grow(d2)];
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(g0[0], g0[1]); ctx.lineTo(g1[0], g1[1]); ctx.lineTo(g2[0], g2[1]);
+  ctx.closePath();
+  ctx.clip();
+  ctx.transform(a, b, c, d, e, f);
+  const x0 = Math.max(0, Math.floor(Math.min(s0[0], s1[0], s2[0])) - 2);
+  const y0 = Math.max(0, Math.floor(Math.min(s0[1], s1[1], s2[1])) - 2);
+  const x1 = Math.min(img.width, Math.ceil(Math.max(s0[0], s1[0], s2[0])) + 2);
+  const y1 = Math.min(img.height, Math.ceil(Math.max(s0[1], s1[1], s2[1])) + 2);
+  if (x1 > x0 && y1 > y0) ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+  ctx.restore();
+}
+
+function drawPhone3D(ctx, slide, g, img, t, preview) {
+  const c = PHONE_COLORS[slide.phoneColor] || PHONE_COLORS.preto;
+  const R = g.w * 0.155;
+  const proj = phoneProjector(g, slide);
+
+  // 1) celular reto num canvas à parte, com folga para os botões laterais
+  const k = 1.5;
+  const m = Math.ceil(g.w * 0.04);
+  const ox = g.x - m;
+  const oy = g.y - m;
+  const bw = g.w + m * 2;
+  const bh = g.h + m * 2;
+  if (!phoneBuf) phoneBuf = document.createElement('canvas');
+  phoneBuf.width = Math.ceil(bw * k);
+  phoneBuf.height = Math.ceil(bh * k);
+  const pc = phoneBuf.getContext('2d');
+  pc.setTransform(k, 0, 0, k, -ox * k, -oy * k);
+  pc.clearRect(ox, oy, bw, bh);
+  drawPhone(pc, slide, g, img, t, preview);
+
+  // 2) espessura: laterais do aparelho entre a frente e o verso
+  const depth = g.w * 0.07;
+  const outline = phoneOutline(g, R);
+  const front = outline.map(([x, y]) => proj(x, y, 0));
+  const back = outline.map(([x, y]) => proj(x, y, -depth));
+  const n = outline.length;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    // lado virado para cima/esquerda mais claro, o oposto mais escuro
+    const [x0, y0] = outline[i];
+    const [x1, y1] = outline[j];
+    const nx = y1 - y0, ny = -(x1 - x0);
+    const shade = (-nx * 0.6 - ny * 0.8) / (Math.hypot(nx, ny) || 1);
+    ctx.fillStyle = shade > 0 ? c.side[0] : c.side[1];
+    ctx.beginPath();
+    ctx.moveTo(...front[i]); ctx.lineTo(...front[j]); ctx.lineTo(...back[j]); ctx.lineTo(...back[i]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // 3) frente projetada pela malha
+  const nx = 9;
+  const ny = 18;
+  const src = [];
+  const dst = [];
+  for (let j = 0; j <= ny; j++) {
+    for (let i = 0; i <= nx; i++) {
+      const x = ox + (bw * i) / nx;
+      const y = oy + (bh * j) / ny;
+      src.push([(x - ox) * k, (y - oy) * k]);
+      dst.push(proj(x, y, 0));
+    }
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i;
+      const b = a + 1;
+      const cIdx = a + nx + 1;
+      const d = cIdx + 1;
+      drawTri(ctx, phoneBuf, src[a], src[b], src[d], dst[a], dst[b], dst[d]);
+      drawTri(ctx, phoneBuf, src[a], src[d], src[cIdx], dst[a], dst[d], dst[cIdx]);
+    }
+  }
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
@@ -977,7 +1136,8 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     regionTop = ph + 10;
   } else if (isPhoneLayout(slide)) {
     phone = phoneGeom(slide);
-    drawPhone(ctx, slide, phone, img, t, preview);
+    if (hasTilt(slide)) drawPhone3D(ctx, slide, phone, img, t, preview);
+    else drawPhone(ctx, slide, phone, img, t, preview);
     if (slide.layout === 'celular') {
       regionBottom = phone.y - 48;
       // com rodapé, o celular "afunda" atrás dele em vez de passar por cima do link

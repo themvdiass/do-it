@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, isPhoneLayout, clampPhone, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=22';
-import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=22';
+import { W, H, drawSlide, usesPhoto, isPhoneLayout, clampPhone, PHONE_POSES, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=23';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=23';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -14,7 +14,7 @@ function newSlide(over = {}) {
     photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
     photoBg: 'escritorio', photoBgColor: '#1f3a5f', photoBgImage: null, photoBgBlur: 0, photoBgX: 0,
     shapeColor: '#0071e3', shapeSeparate: false, shapeColorTop: '#0071e3', shapeColorStrip: '#0071e3', shapeColorCorner: '#0071e3',
-    phoneSize: 100, phoneX: 0, phoneY: 0, phoneColor: 'preto', phoneIsland: true, dragTarget: 'tela',
+    phoneSize: 100, phoneX: 0, phoneY: 0, phoneTiltY: 0, phoneTiltX: 0, phoneRotate: 0, phonePose: 'reto', phoneColor: 'preto', phoneIsland: true, dragTarget: 'tela',
     showText: true,
     eyebrow: '', title: '', body: '', items: '', cta: '', ctaStyle: 'seta', footnote: '',
     urlPill: false, footerRight: '',
@@ -349,6 +349,10 @@ const SLIDE_FIELDS = [
   { key: 'phoneSize', label: 'Tamanho do celular', type: 'range', min: 60, max: 140, unit: '%', reset: 100, showIf: isPhone },
   { key: 'phoneX', label: 'Posição horizontal', type: 'range', min: -700, max: 700, unit: 'px', reset: 0, showIf: isPhone },
   { key: 'phoneY', label: 'Posição vertical', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: isPhone },
+  { key: 'phonePose', label: 'Inclinação em 3D', type: 'seg', options: [['reto', 'Reto'], ['esquerda', 'Virado à esquerda'], ['direita', 'Virado à direita'], ['deitado', 'Deitado para trás']], showIf: isPhone },
+  { key: 'phoneTiltY', label: 'Girar para os lados', type: 'range', min: -50, max: 50, unit: '°', reset: 0, showIf: isPhone },
+  { key: 'phoneTiltX', label: 'Inclinar para frente ou para trás', type: 'range', min: -45, max: 45, unit: '°', reset: 0, showIf: isPhone },
+  { key: 'phoneRotate', label: 'Rotação', type: 'range', min: -30, max: 30, unit: '°', reset: 0, showIf: isPhone },
   { key: 'phoneColor', label: 'Cor do aparelho', type: 'seg', options: [['preto', 'Preto'], ['prata', 'Prata'], ['branco', 'Branco']], showIf: isPhone },
   { key: 'phoneIsland', label: 'Ilha da câmera no topo da tela', type: 'toggle', showIf: isPhone },
   { key: 'photoBg', label: 'Fundo atrás da pessoa', type: 'backdrop', showIf: (s) => photoLayout(s) && isCutout(s) },
@@ -539,6 +543,11 @@ function bindPanel(root, target, isProject) {
       }
     } else if (el.type === 'range') {
       obj[key] = Number(el.value);
+      // ajuste fino desmarca a inclinação pronta
+      if (['phoneTiltY', 'phoneTiltX', 'phoneRotate'].includes(key)) {
+        obj.phonePose = '';
+        root.querySelectorAll('[data-key="phonePose"]').forEach((b) => b.setAttribute('aria-checked', 'false'));
+      }
       const out = el.parentElement.querySelector('.range-val');
       if (out) out.textContent = `${el.value}${el.dataset.unit}`;
     } else obj[key] = el.value;
@@ -549,6 +558,10 @@ function bindPanel(root, target, isProject) {
     if (segBtn) {
       target()[segBtn.dataset.key] = segBtn.dataset.val;
       if (!isProject && segBtn.dataset.key === 'layout') applyLayoutDefaults(slide());
+      if (!isProject && segBtn.dataset.key === 'phonePose') {
+        const [ty, tx, rz] = PHONE_POSES[segBtn.dataset.val];
+        Object.assign(slide(), { phoneTiltY: ty, phoneTiltX: tx, phoneRotate: rz });
+      }
       // "Enviar imagem" sem imagem ainda: abre o seletor de arquivo direto
       if (segBtn.dataset.key === 'photoBg' && segBtn.dataset.val === 'imagem' && !slide().photoBgImage) els.bgInput.click();
       changed({ structural: true, all: isProject });
@@ -559,6 +572,7 @@ function bindPanel(root, target, isProject) {
       const fields = isProject ? PROJECT_FIELDS : SLIDE_FIELDS;
       const f = fields.find((x) => x.key === reset.dataset.reset);
       target()[f.key] = f.reset;
+      if (['phoneTiltY', 'phoneTiltX', 'phoneRotate'].includes(f.key)) target().phonePose = '';
       changed({ structural: true, all: isProject });
       return;
     }
