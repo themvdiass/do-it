@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc } from './render.js?v=8';
-import { loadProject, saveProject } from './storage.js?v=8';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc } from './render.js?v=9';
+import { loadProject, saveProject } from './storage.js?v=9';
 
 // ---------------------------------------------------------------------------
 // Estado
