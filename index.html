@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>do-it · Estúdio de posts</title>
+  <meta name="description" content="Monte posts e carrosséis para o Instagram, ajuste foto e legenda e baixe em PNG 1080 × 1350." />
+  <link rel="icon" href="assets/logo-black.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/logo-black.png" alt="" width="26" height="26" />
+      <span>do-it</span>
+      <span class="brand-sub">Estúdio de posts</span>
+    </div>
+    <input id="project-name" class="project-name" type="text" aria-label="Nome do projeto" spellcheck="false" />
+    <span id="save-state" class="save-state" aria-live="polite"></span>
+    <div class="topbar-actions">
+      <button type="button" id="new-project" class="btn btn-ghost">Novo</button>
+      <button type="button" id="import-project" class="btn btn-ghost">Abrir projeto</button>
+      <button type="button" id="export-project" class="btn btn-ghost">Salvar arquivo</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="slides-panel" aria-label="Slides">
+      <ol id="slide-list" class="slide-list"></ol>
+      <button type="button" id="add-slide" class="btn add-slide">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        Adicionar slide
+      </button>
+    </aside>
+
+    <section id="stage" class="stage" aria-label="Pré-visualização">
+      <div class="stage-bar">
+        <span id="stage-label" class="stage-label"></span>
+        <span class="stage-size">1080 × 1350 px</span>
+        <div class="stage-actions">
+          <button type="button" id="download-one" class="btn btn-primary">Baixar PNG</button>
+          <button type="button" id="download-all" class="btn">Baixar todos</button>
+        </div>
+      </div>
+      <div class="stage-canvas-wrap">
+        <canvas id="stage-canvas"></canvas>
+      </div>
+      <p id="stage-warning" class="stage-warning" role="status" hidden>
+        O texto passou da área útil. Diminua o tamanho, encurte o texto ou aumente a largura.
+      </p>
+    </section>
+
+    <aside class="inspector" aria-label="Ajustes">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="tab-slide" aria-selected="true">Slide</button>
+        <button type="button" role="tab" data-tab="tab-carousel" aria-selected="false">Carrossel</button>
+        <button type="button" role="tab" data-tab="tab-caption" aria-selected="false">Legenda do post</button>
+      </div>
+      <div id="tab-slide" class="tab-panel">
+        <div id="inspector-slide"></div>
+      </div>
+      <div id="tab-carousel" class="tab-panel" hidden>
+        <div id="inspector-carousel"></div>
+      </div>
+      <div id="tab-caption" class="tab-panel" hidden>
+        <h3 class="insp-section">Texto que vai abaixo do post</h3>
+        <label class="field">
+          <span class="field-label">Legenda do Instagram</span>
+          <textarea id="caption" rows="14" placeholder="Escreva a legenda, as hashtags e a chamada para o link na bio."></textarea>
+        </label>
+        <div class="caption-meta">
+          <span id="caption-count">0 / 2200</span>
+          <span id="caption-tags">0 / 30 hashtags</span>
+        </div>
+        <button type="button" id="copy-caption" class="btn">Copiar legenda</button>
+      </div>
+    </aside>
+  </main>
+
+  <input id="photo-input" type="file" accept="image/*" hidden />
+  <input id="import-input" type="file" accept=".json,application/json" hidden />
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

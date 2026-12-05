@@ -1,0 +1,33 @@
+# do-it · Estúdio de posts
+
+Editor no navegador para montar posts e carrosséis do Instagram no padrão visual do Vunno e baixar cada slide em PNG 1080 × 1350.
+
+## O que dá para ajustar
+
+- **Layout por slide:** só texto, foto de fundo, foto + texto (card) ou capa diagonal.
+- **Tema:** claro (`#fbfaf9`), escuro (`#050506`) ou azul (`#0071e3`).
+- **Foto:** envio, zoom, posição (arrastando no preview ou nos controles), véu para leitura e altura do card.
+- **Legenda no slide:** sobretítulo, título, texto de apoio, chamada com seta e letras miúdas. Cada uma tem tamanho, largura, alinhamento e posição vertical próprios.
+- **Destaque no título:** escreva `*trecho*` para pintar o trecho de azul ou aplicar o marca-texto.
+- **Carrossel:** cabeçalho com logo, contador `01 / 05`, rodapé com link, indicadores e o convite "Deslize". Cada item pode ser ligado ou desligado.
+- **Legenda do post:** texto do Instagram com contador de caracteres e de hashtags.
+
+O preview é o próprio PNG: tudo é desenhado num canvas de 1080 × 1350 com as fontes reais (Plus Jakarta Sans, Inter e Ubuntu, em `fonts/`).
+
+O projeto fica salvo no navegador. Use "Salvar arquivo" para guardar uma cópia em `.json` (com as fotos) e "Abrir projeto" para reabri-la.
+
+## Rodar localmente
+
+Os módulos JS não abrem direto pelo `file://`, então é preciso servir a pasta:
+
+```bash
+python3 -m http.server 8000
+# abra http://localhost:8000
+```
+
+## Estrutura
+
+- `index.html` e `styles.css`: a interface.
+- `js/render.js`: desenha cada slide (layout, textos, cabeçalho, rodapé e grafismos).
+- `js/app.js`: estado, controles, interação com a foto e exportação.
+- `js/storage.js`: salvamento no IndexedDB.

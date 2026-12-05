@@ -1,0 +1,657 @@
+import { W, H, drawSlide, usesPhoto } from './render.js';
+import { loadProject, saveProject } from './storage.js';
+
+// ---------------------------------------------------------------------------
+// Estado
+// ---------------------------------------------------------------------------
+
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
+
+function newSlide(over = {}) {
+  return {
+    id: uid(),
+    layout: 'texto', theme: 'claro', font: 'oficial',
+    photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
+    showText: true,
+    eyebrow: '', title: '', body: '', cta: '', footnote: '',
+    titleSize: 84, bodySize: 32, eyebrowSize: 22, textWidth: 100,
+    align: 'center', vpos: 'center', highlight: 'cor', graphics: true,
+    ...over,
+  };
+}
+
+function defaultProject() {
+  return {
+    version: 1,
+    name: 'Novo carrossel',
+    brand: 'Vunno',
+    url: 'usevunno.com',
+    showHeader: true, showCounter: true, showFooter: true, showDots: true, showSwipe: true,
+    swipeText: 'Deslize',
+    caption: '',
+    slides: [
+      newSlide({
+        eyebrow: 'Gestão profissional',
+        title: 'Sua agenda cheia, sem *mensagem perdida.*',
+        body: 'Clientes marcam sozinhos pelo seu link e você acompanha tudo em um painel.',
+        cta: 'Veja como funciona',
+      }),
+      newSlide({
+        theme: 'azul', align: 'left', vpos: 'bottom', titleSize: 96,
+        eyebrow: 'Passo 01',
+        title: 'Compartilhe seu link em *segundos.*',
+        body: 'Copie o link do seu perfil e envie no WhatsApp ou na bio do Instagram.',
+      }),
+      newSlide({
+        layout: 'foto-fundo', theme: 'escuro', align: 'left', vpos: 'bottom', titleSize: 92,
+        eyebrow: 'Teste grátis',
+        title: '7 dias para conhecer o *Vunno.*',
+        footnote: '*Sem cartão de crédito. Cancele quando quiser.',
+      }),
+    ],
+  };
+}
+
+let project = defaultProject();
+let current = 0;
+const slide = () => project.slides[current];
+
+// ---------------------------------------------------------------------------
+// Recursos (fontes, logos, fotos)
+// ---------------------------------------------------------------------------
+
+const FONTS = [
+  ['Plus Jakarta Sans', 'PlusJakartaSans-500.ttf', 500],
+  ['Plus Jakarta Sans', 'PlusJakartaSans-600.ttf', 600],
+  ['Plus Jakarta Sans', 'PlusJakartaSans-700.ttf', 700],
+  ['Plus Jakarta Sans', 'PlusJakartaSans-800.ttf', 800],
+  ['Inter', 'Inter-400.ttf', 400],
+  ['Inter', 'Inter-500.ttf', 500],
+  ['Inter', 'Inter-600.ttf', 600],
+  ['Inter', 'Inter-700.ttf', 700],
+  ['Ubuntu', 'Ubuntu-R.ttf', 400],
+  ['Ubuntu', 'Ubuntu-M.ttf', 500],
+  ['Ubuntu', 'Ubuntu-B.ttf', 700],
+];
+
+const imageCache = new Map();
+function loadImage(src) {
+  if (imageCache.has(src)) return imageCache.get(src).promise;
+  const img = new Image();
+  const entry = { img, ready: false };
+  entry.promise = new Promise((resolve, reject) => {
+    img.onload = () => { entry.ready = true; resolve(img); };
+    img.onerror = reject;
+  });
+  img.src = src;
+  imageCache.set(src, entry);
+  return entry.promise;
+}
+
+const assets = {
+  logos: {},
+  getImage(src) {
+    const e = imageCache.get(src);
+    if (e && e.ready) return e.img;
+    loadImage(src).then(() => scheduleRender(true)).catch(() => {});
+    return null;
+  },
+};
+
+async function loadResources() {
+  await Promise.all(
+    FONTS.map(async ([family, file, weight]) => {
+      const face = new FontFace(family, `url(fonts/${file})`, { weight: String(weight) });
+      await face.load();
+      document.fonts.add(face);
+    })
+  );
+  const [black, white] = await Promise.all([loadImage('assets/logo-black.png'), loadImage('assets/logo-white.png')]);
+  assets.logos = { black, white };
+}
+
+// ---------------------------------------------------------------------------
+// Elementos
+// ---------------------------------------------------------------------------
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const canvas = $('#stage-canvas');
+const ctx = canvas.getContext('2d');
+canvas.width = W;
+canvas.height = H;
+
+// Ajusta o preview para caber inteiro na área disponível, sempre em 4:5.
+const canvasWrap = canvas.parentElement;
+new ResizeObserver(() => {
+  const cs = getComputedStyle(canvasWrap);
+  const availW = canvasWrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const availH = canvasWrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const w = Math.max(120, Math.floor(Math.min(availW, availH * (W / H))));
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${Math.round(w * (H / W))}px`;
+}).observe(canvasWrap);
+
+const els = {
+  slideList: $('#slide-list'),
+  inspector: $('#inspector-slide'),
+  carousel: $('#inspector-carousel'),
+  caption: $('#caption'),
+  captionCount: $('#caption-count'),
+  captionTags: $('#caption-tags'),
+  projectName: $('#project-name'),
+  stageLabel: $('#stage-label'),
+  warning: $('#stage-warning'),
+  saveState: $('#save-state'),
+  photoInput: $('#photo-input'),
+  importInput: $('#import-input'),
+};
+
+// ---------------------------------------------------------------------------
+// Renderização
+// ---------------------------------------------------------------------------
+
+let renderQueued = false;
+let thumbsDirty = new Set();
+
+function scheduleRender(allThumbs = false) {
+  if (allThumbs) project.slides.forEach((s) => thumbsDirty.add(s.id));
+  else if (slide()) thumbsDirty.add(slide().id);
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    renderMain();
+    renderThumbs();
+  });
+}
+
+let lastPhotoRect = null;
+function renderMain() {
+  const info = drawSlide(ctx, {
+    slide: slide(), project, index: current, total: project.slides.length, assets, preview: true,
+  });
+  lastPhotoRect = info.photoRect;
+  els.warning.hidden = !info.overflow;
+  els.stageLabel.textContent = `Slide ${current + 1} de ${project.slides.length}`;
+  canvas.classList.toggle('can-drag', usesPhoto(slide()) && !!slide().photo);
+}
+
+const offscreen = document.createElement('canvas');
+offscreen.width = W;
+offscreen.height = H;
+const offCtx = offscreen.getContext('2d');
+
+function renderThumbs() {
+  project.slides.forEach((s, i) => {
+    if (!thumbsDirty.has(s.id)) return;
+    const thumb = els.slideList.querySelector(`[data-id="${s.id}"] canvas`);
+    if (!thumb) return;
+    drawSlide(offCtx, { slide: s, project, index: i, total: project.slides.length, assets, preview: true });
+    const tctx = thumb.getContext('2d');
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(offscreen, 0, 0, thumb.width, thumb.height);
+  });
+  thumbsDirty = new Set();
+}
+
+// ---------------------------------------------------------------------------
+// Lista de slides
+// ---------------------------------------------------------------------------
+
+const ICON = {
+  up: '<svg viewBox="0 0 24 24"><polyline points="6 15 12 9 18 15"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+};
+
+function renderSlideList() {
+  els.slideList.innerHTML = '';
+  project.slides.forEach((s, i) => {
+    const li = document.createElement('li');
+    li.className = 'slide-item' + (i === current ? ' is-active' : '');
+    li.dataset.id = s.id;
+    li.innerHTML = `
+      <button class="slide-thumb" type="button" aria-label="Abrir slide ${i + 1}">
+        <canvas width="216" height="270"></canvas>
+        <span class="slide-num">${String(i + 1).padStart(2, '0')}</span>
+      </button>
+      <div class="slide-actions">
+        <button type="button" data-act="up" title="Mover para cima" ${i === 0 ? 'disabled' : ''}>${ICON.up}</button>
+        <button type="button" data-act="down" title="Mover para baixo" ${i === project.slides.length - 1 ? 'disabled' : ''}>${ICON.down}</button>
+        <button type="button" data-act="copy" title="Duplicar">${ICON.copy}</button>
+        <button type="button" data-act="del" title="Excluir" ${project.slides.length === 1 ? 'disabled' : ''}>${ICON.trash}</button>
+      </div>`;
+    els.slideList.appendChild(li);
+  });
+  scheduleRender(true);
+}
+
+els.slideList.addEventListener('click', (e) => {
+  const li = e.target.closest('.slide-item');
+  if (!li) return;
+  const i = project.slides.findIndex((s) => s.id === li.dataset.id);
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  const list = project.slides;
+  if (act === 'up' && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; current = i - 1; }
+  else if (act === 'down' && i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; current = i + 1; }
+  else if (act === 'copy') { list.splice(i + 1, 0, { ...structuredClone(list[i]), id: uid() }); current = i + 1; }
+  else if (act === 'del') {
+    if (list.length === 1 || !confirm(`Excluir o slide ${i + 1}?`)) return;
+    list.splice(i, 1);
+    current = Math.min(current, list.length - 1);
+  } else if (!act) current = i;
+  else return;
+  changed({ list: true });
+});
+
+$('#add-slide').addEventListener('click', () => {
+  const base = slide();
+  // novo slide herda o estilo do atual, com texto em branco
+  project.slides.splice(current + 1, 0, newSlide({
+    theme: base.theme, font: base.font, align: base.align, vpos: base.vpos, highlight: base.highlight,
+    titleSize: base.titleSize, bodySize: base.bodySize, eyebrowSize: base.eyebrowSize,
+    title: 'Novo slide',
+  }));
+  current += 1;
+  changed({ list: true });
+});
+
+// ---------------------------------------------------------------------------
+// Inspector (controles gerados a partir de um esquema)
+// ---------------------------------------------------------------------------
+
+const photoLayout = (s) => usesPhoto(s);
+const hasText = (s) => s.showText;
+
+const SLIDE_FIELDS = [
+  { section: 'Layout' },
+  { key: 'layout', type: 'seg', options: [['texto', 'Só texto'], ['foto-fundo', 'Foto de fundo'], ['foto-card', 'Foto + texto'], ['diagonal', 'Capa diagonal']] },
+  { key: 'theme', label: 'Tema', type: 'seg', options: [['claro', 'Claro'], ['escuro', 'Escuro'], ['azul', 'Azul']] },
+
+  { section: 'Foto', showIf: photoLayout },
+  { type: 'photo', showIf: photoLayout },
+  { key: 'photoZoom', label: 'Zoom', type: 'range', min: 50, max: 400, unit: '%', reset: 100, showIf: photoLayout },
+  { key: 'photoX', label: 'Posição horizontal', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: photoLayout },
+  { key: 'photoY', label: 'Posição vertical', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: photoLayout },
+  { key: 'overlay', label: 'Véu para leitura', type: 'range', min: 0, max: 100, unit: '%', reset: 65, showIf: (s) => s.layout === 'foto-fundo' },
+  { key: 'photoHeight', label: 'Altura da foto', type: 'range', min: 25, max: 65, unit: '%', reset: 42, showIf: (s) => s.layout === 'foto-card' },
+  { key: 'graphics', label: 'Ondas e arcos decorativos', type: 'toggle', showIf: (s) => s.layout === 'diagonal' },
+
+  { section: 'Legenda no slide' },
+  { key: 'showText', label: 'Mostrar texto no slide', type: 'toggle' },
+  { key: 'eyebrow', label: 'Sobretítulo', type: 'text', placeholder: 'Ex.: Como funciona', showIf: hasText },
+  { key: 'title', label: 'Título', type: 'textarea', rows: 3, hint: 'Use *asteriscos* para destacar. Enter quebra a linha.', showIf: hasText },
+  { key: 'body', label: 'Texto de apoio', type: 'textarea', rows: 3, showIf: hasText },
+  { key: 'cta', label: 'Chamada com seta', type: 'text', placeholder: 'Ex.: Veja como funciona', showIf: hasText },
+  { key: 'footnote', label: 'Letras miúdas (rodapé)', type: 'textarea', rows: 2, placeholder: 'Regulamento, termos…' },
+
+  { section: 'Tamanho e posição', showIf: hasText },
+  { key: 'titleSize', label: 'Título', type: 'range', min: 32, max: 160, unit: 'px', reset: 84, showIf: hasText },
+  { key: 'bodySize', label: 'Texto de apoio', type: 'range', min: 16, max: 56, unit: 'px', reset: 32, showIf: hasText },
+  { key: 'eyebrowSize', label: 'Sobretítulo', type: 'range', min: 14, max: 36, unit: 'px', reset: 22, showIf: hasText },
+  { key: 'textWidth', label: 'Largura do texto', type: 'range', min: 40, max: 100, unit: '%', reset: 100, showIf: hasText },
+  { key: 'align', label: 'Alinhamento', type: 'seg', options: [['left', 'Esquerda'], ['center', 'Centro']], showIf: (s) => hasText(s) && s.layout !== 'diagonal' },
+  { key: 'vpos', label: 'Posição vertical', type: 'seg', options: [['top', 'Topo'], ['center', 'Meio'], ['bottom', 'Base']], showIf: hasText },
+  { key: 'highlight', label: 'Destaque do título', type: 'seg', options: [['cor', 'Cor'], ['marca', 'Marca-texto'], ['nenhum', 'Nenhum']], showIf: hasText },
+  { key: 'font', label: 'Tipografia', type: 'seg', options: [['oficial', 'Jakarta + Inter'], ['leve', 'Ubuntu']], showIf: hasText },
+];
+
+const PROJECT_FIELDS = [
+  { section: 'Marca' },
+  { key: 'brand', label: 'Nome no cabeçalho', type: 'text' },
+  { key: 'url', label: 'Link no rodapé', type: 'text' },
+  { section: 'Elementos do carrossel' },
+  { key: 'showHeader', label: 'Cabeçalho com logo', type: 'toggle' },
+  { key: 'showCounter', label: 'Contador (01 / 05)', type: 'toggle' },
+  { key: 'showFooter', label: 'Rodapé com link', type: 'toggle' },
+  { key: 'showDots', label: 'Indicadores de progresso', type: 'toggle', showIf: (p) => p.showFooter },
+  { key: 'showSwipe', label: 'Convite para deslizar', type: 'toggle', showIf: (p) => p.showFooter },
+  { key: 'swipeText', label: 'Texto do convite', type: 'text', showIf: (p) => p.showFooter && p.showSwipe },
+];
+
+// Campos cuja mudança mostra ou esconde outros controles
+const STRUCTURAL = new Set(['layout', 'showText', 'showFooter', 'showSwipe', 'photo']);
+
+const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+function fieldHtml(f, obj) {
+  if (f.showIf && !f.showIf(obj)) return '';
+  if (f.section) return `<h3 class="insp-section">${f.section}</h3>`;
+  const v = obj[f.key];
+  switch (f.type) {
+    case 'seg':
+      return `<div class="field">${f.label ? `<span class="field-label">${f.label}</span>` : ''}
+        <div class="seg${f.options.length > 3 ? ' seg-grid' : ''}" role="radiogroup">${f.options
+          .map(([val, lab]) => `<button type="button" role="radio" aria-checked="${v === val}" data-key="${f.key}" data-val="${val}">${lab}</button>`)
+          .join('')}</div></div>`;
+    case 'range':
+      return `<div class="field field-range">
+        <span class="field-label">${f.label}<button type="button" class="range-val" data-reset="${f.key}" title="Clique para voltar ao padrão">${v}${f.unit}</button></span>
+        <input type="range" min="${f.min}" max="${f.max}" step="1" value="${v}" data-key="${f.key}" data-unit="${f.unit}" />
+      </div>`;
+    case 'toggle':
+      return `<label class="field toggle"><input type="checkbox" data-key="${f.key}" ${v ? 'checked' : ''} /><span class="switch"></span><span>${f.label}</span></label>`;
+    case 'text':
+      return `<label class="field"><span class="field-label">${f.label}</span><input type="text" data-key="${f.key}" value="${esc(v)}" placeholder="${esc(f.placeholder)}" /></label>`;
+    case 'textarea':
+      return `<label class="field"><span class="field-label">${f.label}</span><textarea rows="${f.rows}" data-key="${f.key}" placeholder="${esc(f.placeholder)}">${esc(v)}</textarea>${f.hint ? `<small class="hint">${f.hint}</small>` : ''}</label>`;
+    case 'photo':
+      return `<div class="field photo-field">
+        ${obj.photo ? `<img class="photo-preview" src="${obj.photo}" alt="" />` : ''}
+        <div class="photo-buttons">
+          <button type="button" class="btn" data-photo="pick">${obj.photo ? 'Trocar foto' : 'Escolher foto'}</button>
+          ${obj.photo ? '<button type="button" class="btn btn-ghost" data-photo="remove">Remover</button>' : ''}
+        </div>
+        <small class="hint">Arraste a foto no preview para posicionar. Use a roda do mouse sobre ela para dar zoom. Você também pode soltar um arquivo em cima do preview.</small>
+      </div>`;
+    default:
+      return '';
+  }
+}
+
+function renderInspector() {
+  els.inspector.innerHTML = SLIDE_FIELDS.map((f) => fieldHtml(f, slide())).join('');
+  els.carousel.innerHTML = PROJECT_FIELDS.map((f) => fieldHtml(f, project)).join('');
+}
+
+function bindPanel(root, target, isProject) {
+  root.addEventListener('input', (e) => {
+    const el = e.target;
+    const key = el.dataset.key;
+    if (!key) return;
+    const obj = target();
+    if (el.type === 'checkbox') obj[key] = el.checked;
+    else if (el.type === 'range') {
+      obj[key] = Number(el.value);
+      const out = el.parentElement.querySelector('.range-val');
+      if (out) out.textContent = `${el.value}${el.dataset.unit}`;
+    } else obj[key] = el.value;
+    changed({ structural: STRUCTURAL.has(key), all: isProject });
+  });
+  root.addEventListener('click', (e) => {
+    const segBtn = e.target.closest('[data-val]');
+    if (segBtn) {
+      target()[segBtn.dataset.key] = segBtn.dataset.val;
+      changed({ structural: true, all: isProject });
+      return;
+    }
+    const reset = e.target.closest('[data-reset]');
+    if (reset) {
+      const fields = isProject ? PROJECT_FIELDS : SLIDE_FIELDS;
+      const f = fields.find((x) => x.key === reset.dataset.reset);
+      target()[f.key] = f.reset;
+      changed({ structural: true, all: isProject });
+      return;
+    }
+    const photo = e.target.closest('[data-photo]');
+    if (photo?.dataset.photo === 'pick') els.photoInput.click();
+    if (photo?.dataset.photo === 'remove') {
+      Object.assign(slide(), { photo: null, photoZoom: 100, photoX: 0, photoY: 0 });
+      changed({ structural: true });
+    }
+  });
+}
+
+bindPanel(els.inspector, slide, false);
+bindPanel(els.carousel, () => project, true);
+
+function syncRange(key) {
+  const input = els.inspector.querySelector(`input[data-key="${key}"]`);
+  if (!input) return;
+  input.value = slide()[key];
+  input.parentElement.querySelector('.range-val').textContent = `${slide()[key]}${input.dataset.unit}`;
+}
+
+// ---------------------------------------------------------------------------
+// Fotos
+// ---------------------------------------------------------------------------
+
+// Reduz fotos muito grandes (até 2400px no maior lado) para manter o projeto leve.
+async function fileToDataUrl(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = url;
+    });
+    const max = 2400;
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    const cx = c.getContext('2d');
+    cx.imageSmoothingQuality = 'high';
+    cx.drawImage(img, 0, 0, c.width, c.height);
+    const isPng = file.type === 'image/png';
+    return c.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.92);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function setPhoto(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const data = await fileToDataUrl(file);
+  await loadImage(data);
+  const s = slide();
+  Object.assign(s, { photo: data, photoZoom: 100, photoX: 0, photoY: 0 });
+  if (s.layout === 'texto') s.layout = 'foto-fundo';
+  changed({ structural: true });
+}
+
+els.photoInput.addEventListener('change', () => {
+  setPhoto(els.photoInput.files[0]);
+  els.photoInput.value = '';
+});
+
+const stage = $('#stage');
+stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('is-drop'); });
+stage.addEventListener('dragleave', () => stage.classList.remove('is-drop'));
+stage.addEventListener('drop', (e) => {
+  e.preventDefault();
+  stage.classList.remove('is-drop');
+  setPhoto(e.dataTransfer.files[0]);
+});
+
+// Arrastar a foto no preview
+let drag = null;
+const canvasScale = () => W / canvas.getBoundingClientRect().width;
+
+canvas.addEventListener('pointerdown', (e) => {
+  const s = slide();
+  if (!usesPhoto(s) || !s.photo) return;
+  drag = { x: e.clientX, y: e.clientY, ox: s.photoX, oy: s.photoY };
+  canvas.setPointerCapture(e.pointerId);
+  canvas.classList.add('is-dragging');
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const k = canvasScale();
+  const s = slide();
+  s.photoX = Math.round(drag.ox + (e.clientX - drag.x) * k);
+  s.photoY = Math.round(drag.oy + (e.clientY - drag.y) * k);
+  syncRange('photoX');
+  syncRange('photoY');
+  changed({});
+});
+const endDrag = () => { drag = null; canvas.classList.remove('is-dragging'); };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+
+canvas.addEventListener('wheel', (e) => {
+  const s = slide();
+  if (!usesPhoto(s) || !s.photo) return;
+  e.preventDefault();
+  s.photoZoom = Math.max(50, Math.min(400, Math.round(s.photoZoom * (e.deltaY < 0 ? 1.04 : 1 / 1.04))));
+  syncRange('photoZoom');
+  changed({});
+}, { passive: false });
+
+// ---------------------------------------------------------------------------
+// Legenda do Instagram
+// ---------------------------------------------------------------------------
+
+function updateCaptionMeta() {
+  const text = project.caption;
+  els.captionCount.textContent = `${text.length} / 2200`;
+  els.captionCount.classList.toggle('is-over', text.length > 2200);
+  const tags = (text.match(/#[\p{L}\p{N}_]+/gu) || []).length;
+  els.captionTags.textContent = `${tags} / 30 hashtags`;
+  els.captionTags.classList.toggle('is-over', tags > 30);
+}
+
+els.caption.addEventListener('input', () => {
+  project.caption = els.caption.value;
+  updateCaptionMeta();
+  queueSave();
+});
+
+$('#copy-caption').addEventListener('click', async (e) => {
+  await navigator.clipboard.writeText(project.caption);
+  const b = e.currentTarget;
+  b.textContent = 'Copiada';
+  setTimeout(() => (b.textContent = 'Copiar legenda'), 1400);
+});
+
+// ---------------------------------------------------------------------------
+// Abas do painel
+// ---------------------------------------------------------------------------
+
+document.querySelectorAll('[data-tab]').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('[data-tab]').forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+    document.querySelectorAll('.tab-panel').forEach((p) => (p.hidden = p.id !== tab.dataset.tab));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Exportação
+// ---------------------------------------------------------------------------
+
+const slugify = (s) =>
+  String(s || 'post').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'post';
+
+async function exportSlide(i) {
+  // garante que a foto está decodificada antes de desenhar
+  const s = project.slides[i];
+  if (s.photo) await loadImage(s.photo);
+  drawSlide(offCtx, { slide: s, project, index: i, total: project.slides.length, assets, preview: false });
+  const blob = await new Promise((res) => offscreen.toBlob(res, 'image/png'));
+  const name = project.slides.length > 1
+    ? `${slugify(project.name)}-slide-${String(i + 1).padStart(2, '0')}.png`
+    : `${slugify(project.name)}.png`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  scheduleRender(true);
+}
+
+$('#download-one').addEventListener('click', () => exportSlide(current));
+$('#download-all').addEventListener('click', async () => {
+  for (let i = 0; i < project.slides.length; i++) {
+    await exportSlide(i);
+    await new Promise((r) => setTimeout(r, 350));
+  }
+});
+
+// Projeto em arquivo (.json com as fotos embutidas)
+$('#export-project').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(project)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${slugify(project.name)}.doit.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+$('#import-project').addEventListener('click', () => els.importInput.click());
+els.importInput.addEventListener('change', async () => {
+  const file = els.importInput.files[0];
+  els.importInput.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!Array.isArray(data.slides) || !data.slides.length) throw new Error('sem slides');
+    setProject(data);
+  } catch {
+    alert('Não foi possível abrir este arquivo. Ele precisa ser um projeto exportado pelo do-it.');
+  }
+});
+
+$('#new-project').addEventListener('click', () => {
+  if (!confirm('Começar um projeto novo? O atual será substituído. Exporte antes se quiser guardar.')) return;
+  const p = defaultProject();
+  p.slides = [newSlide({ title: 'Seu título aqui' })];
+  setProject(p);
+});
+
+els.projectName.addEventListener('input', () => {
+  project.name = els.projectName.value;
+  queueSave();
+});
+
+// ---------------------------------------------------------------------------
+// Ciclo de mudanças e salvamento
+// ---------------------------------------------------------------------------
+
+function changed({ structural = false, list = false, all = false } = {}) {
+  if (list) {
+    renderSlideList();
+    renderInspector();
+  } else if (structural) renderInspector();
+  scheduleRender(all || list);
+  queueSave();
+}
+
+let saveTimer = null;
+function queueSave() {
+  els.saveState.textContent = 'Salvando…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try {
+      await saveProject(project);
+      els.saveState.textContent = 'Salvo neste navegador';
+    } catch {
+      els.saveState.textContent = 'Não foi possível salvar';
+    }
+  }, 500);
+}
+
+function setProject(p) {
+  const base = defaultProject();
+  project = { ...base, ...p, slides: p.slides.map((s) => newSlide({ ...s })) };
+  current = 0;
+  els.projectName.value = project.name;
+  els.caption.value = project.caption || '';
+  updateCaptionMeta();
+  changed({ list: true });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea, select')) return;
+  if (e.key === 'ArrowRight' && current < project.slides.length - 1) { current++; changed({ list: true }); }
+  if (e.key === 'ArrowLeft' && current > 0) { current--; changed({ list: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// Início
+// ---------------------------------------------------------------------------
+
+(async function init() {
+  try {
+    await loadResources();
+  } catch (err) {
+    console.error(err);
+    els.warning.hidden = false;
+    els.warning.textContent = 'Não foi possível carregar fontes ou logos. Abra o site por um servidor (não direto do arquivo).';
+  }
+  const saved = await loadProject().catch(() => null);
+  setProject(saved && saved.slides?.length ? saved : defaultProject());
+  els.saveState.textContent = saved ? 'Projeto recuperado' : 'Salvo neste navegador';
+  document.body.classList.add('is-ready');
+})();

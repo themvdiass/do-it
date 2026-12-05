@@ -1,0 +1,536 @@
+// Motor de renderização dos slides (Canvas 2D, 1080 × 1350).
+// O mesmo desenho alimenta o preview e o PNG exportado: o que se vê é o que se baixa.
+
+export const W = 1080;
+export const H = 1350;
+export const PAD = 80;
+
+export const THEMES = {
+  claro: {
+    bg: '#fbfaf9', fg: '#050506', muted: '#5f6068', accent: '#0071e3', mark: '#cce5ff',
+    divider: '#e2e2e6', dotIdle: '#d4d4d9', dotActive: '#050506', footnote: '#6e6f76', logo: 'black',
+  },
+  escuro: {
+    bg: '#050506', fg: '#ffffff', muted: 'rgba(255,255,255,0.68)', accent: '#2b8cff', mark: 'rgba(0,113,227,0.6)',
+    divider: 'rgba(255,255,255,0.16)', dotIdle: 'rgba(255,255,255,0.28)', dotActive: '#ffffff',
+    footnote: 'rgba(255,255,255,0.55)', logo: 'white',
+  },
+  azul: {
+    bg: '#0071e3', fg: '#ffffff', muted: 'rgba(255,255,255,0.82)', accent: '#cce5ff', mark: 'rgba(5,5,6,0.26)',
+    divider: 'rgba(255,255,255,0.3)', dotIdle: 'rgba(255,255,255,0.4)', dotActive: '#ffffff',
+    footnote: 'rgba(255,255,255,0.72)', logo: 'white',
+  },
+};
+
+const TYPE = {
+  oficial: {
+    title: (s) => `800 ${s}px "Plus Jakarta Sans"`, titleLS: -0.035, titleLH: 1.06,
+    body: (s, hl) => `${hl ? 600 : 400} ${s}px Inter`, bodyLS: 0,
+    eyebrow: (s) => `700 ${s}px Inter`,
+    cta: (s) => `600 ${s}px Inter`,
+  },
+  leve: {
+    title: (s) => `700 ${s}px Ubuntu`, titleLS: -0.02, titleLH: 1.08,
+    body: (s, hl) => `${hl ? 500 : 400} ${s}px Ubuntu`, bodyLS: 0,
+    eyebrow: (s) => `500 ${s}px Ubuntu`,
+    cta: (s) => `500 ${s}px Ubuntu`,
+  },
+};
+
+export const usesPhoto = (slide) => slide.layout !== 'texto';
+
+// ---------------------------------------------------------------------------
+// Utilidades
+// ---------------------------------------------------------------------------
+
+const hasLS = typeof CanvasRenderingContext2D !== 'undefined' && 'letterSpacing' in CanvasRenderingContext2D.prototype;
+
+function setFont(ctx, font, lsEm = 0, size = 0) {
+  ctx.font = font;
+  if (hasLS) ctx.letterSpacing = `${(lsEm * size).toFixed(2)}px`;
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgba(hex, a) {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function polygon(ctx, pts) {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+}
+
+function drawArrow(ctx, x, cy, size, color) {
+  const k = size / 24;
+  ctx.save();
+  ctx.translate(x, cy - size / 2);
+  ctx.scale(k, k);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(5, 12); ctx.lineTo(19, 12);
+  ctx.moveTo(12, 5); ctx.lineTo(19, 12); ctx.lineTo(12, 19);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawContain(ctx, img, x, y, w, h) {
+  const s = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+  const dw = img.naturalWidth * s;
+  const dh = img.naturalHeight * s;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+// Foto em modo "cover" dentro de um retângulo, com zoom e deslocamento.
+function drawCover(ctx, img, rect, zoomPct, ox, oy) {
+  const base = Math.max(rect.w / img.naturalWidth, rect.h / img.naturalHeight);
+  const s = base * (zoomPct / 100);
+  const dw = img.naturalWidth * s;
+  const dh = img.naturalHeight * s;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, rect.x + (rect.w - dw) / 2 + ox, rect.y + (rect.h - dh) / 2 + oy, dw, dh);
+}
+
+function drawPhotoOrPlaceholder(ctx, img, slide, rect, t, preview) {
+  if (img) {
+    drawCover(ctx, img, rect, slide.photoZoom, slide.photoX, slide.photoY);
+    return;
+  }
+  ctx.fillStyle = slide.theme === 'claro' ? '#e4e6ea' : 'rgba(255,255,255,0.12)';
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  if (preview) {
+    ctx.fillStyle = slide.theme === 'claro' ? '#8a8d95' : 'rgba(255,255,255,0.6)';
+    setFont(ctx, '500 30px Inter');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Escolha uma foto no painel', rect.x + rect.w / 2, rect.y + rect.h / 2);
+    ctx.textAlign = 'left';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Texto rico: *trecho* vira destaque; \n quebra linha
+// ---------------------------------------------------------------------------
+
+function parseRich(text, plain = false) {
+  const paras = [];
+  let hl = false;
+  for (const line of String(text || '').split('\n')) {
+    const words = [];
+    for (const raw of line.split(/ +/)) {
+      if (!raw) continue;
+      const pieces = [];
+      let buf = '';
+      for (const ch of raw) {
+        if (ch === '*' && !plain) {
+          if (buf) pieces.push({ t: buf, hl });
+          buf = '';
+          hl = !hl;
+        } else buf += ch;
+      }
+      if (buf) pieces.push({ t: buf, hl });
+      if (pieces.length) words.push(pieces);
+    }
+    paras.push(words);
+  }
+  // remove parágrafos vazios só no fim
+  while (paras.length && !paras[paras.length - 1].length) paras.pop();
+  return paras;
+}
+
+function layoutRich(ctx, text, style, maxW) {
+  const { fontFor, ls, size } = style;
+  const measure = (t, hl) => {
+    setFont(ctx, fontFor(hl), ls, size);
+    return ctx.measureText(t).width;
+  };
+  const spaceW = measure(' ', false);
+  const lines = [];
+  for (const words of parseRich(text, style.plain)) {
+    if (!words.length) { lines.push({ words: [], w: 0 }); continue; }
+    let line = [];
+    let lw = 0;
+    for (const word of words) {
+      const pieces = word.map((p) => ({ ...p, w: measure(p.t, p.hl) }));
+      const ww = pieces.reduce((a, p) => a + p.w, 0);
+      if (line.length && lw + spaceW + ww > maxW) {
+        lines.push({ words: line, w: lw });
+        line = [];
+        lw = 0;
+      }
+      lw += (line.length ? spaceW : 0) + ww;
+      line.push({ pieces, w: ww });
+    }
+    lines.push({ words: line, w: lw });
+  }
+  return { lines, spaceW, height: lines.length * size * style.lh };
+}
+
+function drawRich(ctx, laid, style, x, y, maxW, align) {
+  const { size, lh, ls, fontFor, color, hlColor, marker } = style;
+  const lineH = size * lh;
+  laid.lines.forEach((line, i) => {
+    const top = y + i * lineH;
+    const baseline = top + (lineH - size) / 2 + size * 0.8;
+    let cx = align === 'center' ? x + (maxW - line.w) / 2 : x;
+
+    // posições das peças
+    const placed = [];
+    line.words.forEach((word, wi) => {
+      if (wi) cx += laid.spaceW;
+      for (const p of word.pieces) {
+        placed.push({ ...p, x: cx, gapBefore: wi > 0 && p === word.pieces[0] });
+        cx += p.w;
+      }
+    });
+
+    // marca-texto atrás dos trechos destacados (une palavras vizinhas)
+    if (marker) {
+      const runs = [];
+      for (const p of placed) {
+        const last = runs[runs.length - 1];
+        if (!p.hl) { runs.push(null); continue; }
+        if (last && last.end >= p.x - laid.spaceW - 0.5) last.end = p.x + p.w;
+        else runs.push({ start: p.x, end: p.x + p.w });
+      }
+      ctx.fillStyle = marker;
+      for (const r of runs) {
+        if (!r) continue;
+        const padX = size * 0.12;
+        roundRect(ctx, r.start - padX, baseline - size * 0.5, r.end - r.start + padX * 2, size * 0.62, size * 0.16);
+        ctx.fill();
+      }
+    }
+
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    for (const p of placed) {
+      setFont(ctx, fontFor(p.hl), ls, size);
+      ctx.fillStyle = p.hl && hlColor ? hlColor : color;
+      ctx.fillText(p.t, p.x, baseline);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Cabeçalho e rodapé (medidas do PREFERENCIAS.md)
+// ---------------------------------------------------------------------------
+
+function drawHeader(ctx, project, idx, total, assets, colors) {
+  const cy = 100;
+  if (project.showHeader) {
+    const x = colors.headerX ?? PAD;
+    const logo = assets.logos[colors.logo];
+    if (logo) drawContain(ctx, logo, x, cy - 27, 54, 54);
+    setFont(ctx, '700 34px "Plus Jakarta Sans"', -0.025, 34);
+    ctx.fillStyle = colors.brand;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(project.brand, x + 70, cy + 1);
+  }
+  if (project.showCounter && total > 1) {
+    const num = String(idx + 1).padStart(2, '0');
+    const tot = String(total).padStart(2, '0');
+    setFont(ctx, '600 25px Inter', 0.08, 25);
+    ctx.fillStyle = colors.counter;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right';
+    if (colors.counterShadow) {
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 12;
+    }
+    // letterSpacing adiciona espaço após o último caractere; compensa no alinhamento à direita
+    ctx.fillText(`${num} / ${tot}`, W - PAD + (hasLS ? 2 : 0), cy);
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.textAlign = 'left';
+  }
+}
+
+const FOOT_DIV_Y = H - 108;
+
+function drawFooter(ctx, project, idx, total, t) {
+  ctx.fillStyle = t.divider;
+  ctx.fillRect(PAD, FOOT_DIV_Y, W - PAD * 2, 1.5);
+  const cy = FOOT_DIV_Y + 35;
+
+  ctx.textBaseline = 'middle';
+  if (project.url) {
+    setFont(ctx, '500 24px Inter', 0, 24);
+    ctx.fillStyle = t.muted;
+    ctx.textAlign = 'left';
+    ctx.fillText(project.url, PAD, cy);
+  }
+
+  let right = W - PAD;
+  const isLast = idx === total - 1;
+  if (project.showSwipe && total > 1 && !isLast) {
+    drawArrow(ctx, right - 24, cy, 24, t.fg);
+    setFont(ctx, '500 23px Inter', 0, 23);
+    ctx.fillStyle = t.fg;
+    ctx.textAlign = 'right';
+    const label = project.swipeText || 'Deslize';
+    ctx.fillText(label, right - 24 - 10, cy);
+    right = right - 24 - 10 - ctx.measureText(label).width - 26;
+    ctx.textAlign = 'left';
+  }
+  if (project.showDots && total > 1) {
+    const widths = Array.from({ length: total }, (_, i) => (i === idx ? 30 : 9));
+    const gap = 9;
+    let x = right - (widths.reduce((a, b) => a + b, 0) + gap * (total - 1));
+    widths.forEach((w, i) => {
+      ctx.fillStyle = i === idx ? t.dotActive : t.dotIdle;
+      roundRect(ctx, x, cy - 4.5, w, 9, 4.5);
+      ctx.fill();
+      x += w + gap;
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Grafismos da capa diagonal
+// ---------------------------------------------------------------------------
+
+const DIAG_PHOTO = [[830, 0], [1080, 0], [1080, 1350], [330, 1350]];
+
+function drawDiagonalGraphics(ctx, t, slide) {
+  const blue = '#0071e3';
+  ctx.fillStyle = blue;
+  polygon(ctx, [[0, 0], [385, 0], [0, 465]]); ctx.fill();
+  polygon(ctx, [[262, 1135], [318, 1135], [237, 1350], [181, 1350]]); ctx.fill();
+  ctx.globalAlpha = 0.92;
+  polygon(ctx, [[1080, 1040], [1080, 1350], [960, 1350]]); ctx.fill();
+  ctx.globalAlpha = 1;
+
+  if (!slide.graphics) return;
+  ctx.strokeStyle = t.fg;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  const wave = (x, y) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let i = 0; i < 4; i++) {
+      const dir = i % 2 === 0 ? -14 : 14;
+      ctx.quadraticCurveTo(x + 16 + i * 32, y + dir, x + 32 + i * 32, y);
+    }
+    ctx.stroke();
+  };
+  wave(338, 345);
+  wave(104, 1040);
+  ctx.beginPath();
+  ctx.moveTo(-10, 1190); ctx.bezierCurveTo(60, 1180, 128, 1245, 134, 1358);
+  ctx.moveTo(-10, 1236); ctx.bezierCurveTo(38, 1230, 88, 1276, 92, 1358);
+  ctx.stroke();
+}
+
+// ---------------------------------------------------------------------------
+// Bloco de texto (sobretítulo, título, apoio, chamada)
+// ---------------------------------------------------------------------------
+
+function buildTextBlock(ctx, slide, t, maxW) {
+  const ty = TYPE[slide.font] || TYPE.oficial;
+  const hlMode = slide.highlight;
+  const items = [];
+
+  if (slide.eyebrow.trim()) {
+    const size = slide.eyebrowSize;
+    const style = {
+      size, lh: 1.3, ls: slide.font === 'leve' ? 0.12 : 0.16,
+      fontFor: () => ty.eyebrow(size), color: t.accent,
+    };
+    items.push({ style, text: slide.eyebrow.toUpperCase().replace(/\*/g, ''), gap: 0 });
+  }
+  if (slide.title.trim()) {
+    const size = slide.titleSize;
+    const style = {
+      size, lh: ty.titleLH, ls: ty.titleLS,
+      fontFor: (hl) => ty.title(size, hl), color: t.fg,
+      hlColor: hlMode === 'cor' ? t.accent : null,
+      marker: hlMode === 'marca' ? t.mark : null,
+    };
+    items.push({ style, text: slide.title, gap: items.length ? Math.round(size * 0.3) : 0 });
+  }
+  if (slide.body.trim()) {
+    const size = slide.bodySize;
+    const style = {
+      size, lh: 1.42, ls: ty.bodyLS,
+      fontFor: (hl) => ty.body(size, hl), color: t.muted, hlColor: t.fg,
+    };
+    items.push({ style, text: slide.body, gap: items.length ? Math.round(size * 0.8) : 0 });
+  }
+  for (const it of items) it.laid = layoutRich(ctx, it.text, it.style, maxW);
+
+  let cta = null;
+  if (slide.cta.trim()) {
+    const size = Math.round(slide.bodySize * 0.88);
+    setFont(ctx, ty.cta(size), 0, size);
+    cta = { size, text: slide.cta.trim(), w: ctx.measureText(slide.cta.trim()).width + 14 + size, gap: items.length ? Math.round(size * 1.3) : 0 };
+  }
+
+  const height = items.reduce((a, it) => a + it.gap + it.laid.height, 0) + (cta ? cta.gap + cta.size * 1.3 : 0);
+  return { items, cta, height, ty };
+}
+
+function drawTextBlock(ctx, block, slide, t, x, y, maxW) {
+  let cy = y;
+  for (const it of block.items) {
+    cy += it.gap;
+    drawRich(ctx, it.laid, it.style, x, cy, maxW, slide.align);
+    cy += it.laid.height;
+  }
+  if (block.cta) {
+    const { size, text, w, gap } = block.cta;
+    cy += gap;
+    const mid = cy + (size * 1.3) / 2;
+    const sx = slide.align === 'center' ? x + (maxW - w) / 2 : x;
+    setFont(ctx, block.ty.cta(size), 0, size);
+    ctx.fillStyle = t.accent;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(text, sx, mid);
+    drawArrow(ctx, sx + w - size, mid, size, t.accent);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Slide completo
+// ---------------------------------------------------------------------------
+
+/**
+ * Desenha um slide em um contexto 1080 × 1350.
+ * @returns {{ overflow: boolean, photoRect: object|null }}
+ */
+export function drawSlide(ctx, { slide, project, index, total, assets, preview = false }) {
+  const t = THEMES[slide.theme] || THEMES.claro;
+  const img = slide.photo ? assets.getImage(slide.photo) : null;
+  const showFooter = project.showFooter && slide.layout !== 'diagonal';
+
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = t.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  let photoRect = null;
+  let textX = PAD;
+  let textW = (W - PAD * 2) * (slide.textWidth / 100);
+  let regionTop = project.showHeader || (project.showCounter && total > 1) ? 190 : PAD;
+  let regionBottom;
+  const headerColors = { logo: t.logo, brand: t.fg, counter: t.muted };
+
+  // ---- fundo por layout
+  if (slide.layout === 'foto-fundo') {
+    photoRect = { x: 0, y: 0, w: W, h: H };
+    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview);
+    const o = slide.overlay / 100;
+    const base = slide.theme === 'claro' ? '#fbfaf9' : slide.theme === 'azul' ? '#003f80' : '#050506';
+    ctx.fillStyle = rgba(base, o * 0.3);
+    ctx.fillRect(0, 0, W, H);
+    // gradiente do lado do texto
+    if (slide.showText) {
+      let g;
+      if (slide.vpos === 'top') g = ctx.createLinearGradient(0, 0, 0, H * 0.75);
+      else if (slide.vpos === 'bottom') g = ctx.createLinearGradient(0, H, 0, H * 0.25);
+      if (g) {
+        g.addColorStop(0, rgba(base, Math.min(0.96, o * 1.05)));
+        g.addColorStop(1, rgba(base, 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        ctx.fillStyle = rgba(base, o * 0.45);
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+    // véus discretos para cabeçalho e rodapé
+    if (project.showHeader || project.showCounter) {
+      const g = ctx.createLinearGradient(0, 0, 0, 260);
+      g.addColorStop(0, rgba(base, o * 0.55)); g.addColorStop(1, rgba(base, 0));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, 260);
+    }
+    if (showFooter) {
+      const g = ctx.createLinearGradient(0, H, 0, H - 300);
+      g.addColorStop(0, rgba(base, o * 0.7)); g.addColorStop(1, rgba(base, 0));
+      ctx.fillStyle = g; ctx.fillRect(0, H - 300, W, 300);
+    }
+  } else if (slide.layout === 'foto-card') {
+    const cardH = Math.round(H * (slide.photoHeight / 100));
+    photoRect = { x: PAD, y: regionTop - 10, w: W - PAD * 2, h: cardH };
+    ctx.save();
+    roundRect(ctx, photoRect.x, photoRect.y, photoRect.w, photoRect.h, 36);
+    ctx.clip();
+    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview);
+    ctx.restore();
+    regionTop = photoRect.y + photoRect.h + 56;
+  } else if (slide.layout === 'diagonal') {
+    photoRect = { x: 330, y: 0, w: 750, h: H };
+    ctx.save();
+    polygon(ctx, DIAG_PHOTO);
+    ctx.clip();
+    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview);
+    ctx.restore();
+    drawDiagonalGraphics(ctx, t, slide);
+    textX = 72;
+    textW = 520 * (slide.textWidth / 100);
+    regionTop = 380;
+    regionBottom = 1080;
+    Object.assign(headerColors, { logo: 'white', brand: '#ffffff', counter: '#ffffff', counterShadow: true, headerX: 64 });
+  }
+
+  if (slide.align === 'center' && slide.layout !== 'diagonal') textX = (W - textW) / 2;
+
+  // ---- letras miúdas (sempre no rodapé, acima da divisória)
+  let footnoteTop = showFooter ? FOOT_DIV_Y : H - PAD + 20;
+  if (slide.footnote.trim()) {
+    const fs = 17;
+    const style = { size: fs, lh: 1.4, ls: 0, plain: true, fontFor: () => `400 ${fs}px Inter`, color: slide.layout === 'diagonal' ? t.muted : t.footnote };
+    const fw = slide.layout === 'diagonal' ? 420 : W - PAD * 2;
+    const fx = slide.layout === 'diagonal' ? 72 : PAD;
+    const laid = layoutRich(ctx, slide.footnote, style, fw);
+    const bottom = showFooter ? FOOT_DIV_Y - 22 : H - (slide.layout === 'diagonal' ? 40 : PAD);
+    footnoteTop = bottom - laid.height;
+    drawRich(ctx, laid, style, fx, footnoteTop, fw, 'left');
+  }
+
+  if (regionBottom === undefined) regionBottom = footnoteTop - 40;
+  else regionBottom = Math.min(regionBottom, footnoteTop - 30);
+
+  // ---- texto principal
+  let overflow = false;
+  if (slide.showText) {
+    const block = buildTextBlock(ctx, slide, t, textW);
+    const avail = regionBottom - regionTop;
+    let y;
+    if (slide.vpos === 'top') y = regionTop;
+    else if (slide.vpos === 'bottom') y = regionBottom - block.height;
+    else y = regionTop + (avail - block.height) / 2;
+    if (block.height > avail + 1) overflow = true;
+    // a largura também pode estourar (palavra única maior que a área)
+    for (const it of block.items) if (it.laid.lines.some((l) => l.w > textW + 1)) overflow = true;
+    drawTextBlock(ctx, block, slide, t, textX, y, textW);
+  }
+
+  // ---- cabeçalho e rodapé por cima de tudo
+  drawHeader(ctx, project, index, total, assets, headerColors);
+  if (showFooter) drawFooter(ctx, project, index, total, t);
+
+  ctx.restore();
+  return { overflow, photoRect };
+}
