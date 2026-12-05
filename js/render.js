@@ -297,17 +297,37 @@ function drawRich(ctx, laid, style, x, y, maxW, align) {
 // Cabeçalho e rodapé (medidas do PREFERENCIAS.md)
 // ---------------------------------------------------------------------------
 
+export const VUNNO_LOGO = { dark: 'assets/logo-black.png', light: 'assets/logo-white.png' };
+
+// Logo para o fundo atual: "dark" é a versão escura (para fundos claros), "light" a clara.
+export function logoSrc(project, tone) {
+  const dark = project.brandLogoDark;
+  const light = project.brandLogoLight;
+  return tone === 'white' ? light || dark : dark || light;
+}
+
 function drawHeader(ctx, project, idx, total, assets, colors) {
   const cy = 100;
   if (project.showHeader) {
     const x = colors.headerX ?? PAD;
-    const logo = assets.logos[colors.logo];
-    if (logo) drawContain(ctx, logo, x, cy - 27, 54, 54);
-    setFont(ctx, '700 34px "Plus Jakarta Sans"', -0.025, 34);
-    ctx.fillStyle = colors.brand;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText(project.brand, x + 70, cy + 1);
+    const iconH = project.logoSize || 54;
+    const textSize = project.brandSize || 34;
+    const src = logoSrc(project, colors.logo);
+    const logo = src ? assets.getImage(src) : null;
+    let textX = x;
+    if (logo) {
+      // altura fixa, largura proporcional (logos retangulares não distorcem)
+      const iconW = Math.min(iconH * (logo.naturalWidth / logo.naturalHeight), 520);
+      drawContain(ctx, logo, x, cy - iconH / 2, iconW, iconH);
+      textX = x + iconW + Math.round(iconH * 0.3);
+    }
+    if (project.brand) {
+      setFont(ctx, `700 ${textSize}px "Plus Jakarta Sans"`, -0.025, textSize);
+      ctx.fillStyle = colors.brand;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(project.brand, textX, cy + 1);
+    }
   }
   if (project.showCounter && total > 1) {
     const num = String(idx + 1).padStart(2, '0');

@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc } from './render.js?v=10';
-import { loadProject, saveProject } from './storage.js?v=10';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=12';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=12';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -26,6 +26,10 @@ function defaultProject() {
     version: 1,
     name: 'Novo carrossel',
     brand: 'Vunno',
+    brandLogoDark: VUNNO_LOGO.dark,
+    brandLogoLight: VUNNO_LOGO.light,
+    logoSize: 54,
+    brandSize: 34,
     url: 'usevunno.com',
     showHeader: true, showCounter: true, showFooter: true, showDots: true, showSwipe: true,
     swipeText: 'Deslize',
@@ -52,6 +56,16 @@ function defaultProject() {
     ],
   };
 }
+
+// Marca pronta da Vunno + marcas que o usuário salvar
+const VUNNO_BRAND = {
+  id: 'vunno', name: 'Vunno', builtin: true,
+  brandLogoDark: VUNNO_LOGO.dark, brandLogoLight: VUNNO_LOGO.light, logoSize: 54, brandSize: 34,
+};
+const BRAND_KEYS = ['brandLogoDark', 'brandLogoLight', 'logoSize', 'brandSize'];
+let savedBrands = [];
+const allBrands = () => [VUNNO_BRAND, ...savedBrands];
+const brandMatches = (b) => b.name === project.brand && BRAND_KEYS.every((k) => (b[k] ?? null) === (project[k] ?? null));
 
 let project = defaultProject();
 let current = 0;
@@ -120,7 +134,6 @@ function loadImage(src) {
 }
 
 const assets = {
-  logos: {},
   getImage(src) {
     const e = imageCache.get(src);
     if (e && e.ready) return e.img;
@@ -141,8 +154,7 @@ const assets = {
 async function loadResources() {
   // Jakarta e Inter são usadas no cabeçalho e no rodapé de todo slide
   await Promise.all([ensureFamily('Plus Jakarta Sans'), ensureFamily('Inter')]);
-  const [black, white] = await Promise.all([loadImage('assets/logo-black.png'), loadImage('assets/logo-white.png')]);
-  assets.logos = { black, white };
+  await Promise.all([loadImage(VUNNO_LOGO.dark), loadImage(VUNNO_LOGO.light)]);
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +191,7 @@ const els = {
   saveState: $('#save-state'),
   photoInput: $('#photo-input'),
   bgInput: $('#bg-input'),
+  logoInput: $('#logo-input'),
   importInput: $('#import-input'),
 };
 
@@ -345,7 +358,11 @@ const SLIDE_FIELDS = [
 
 const PROJECT_FIELDS = [
   { section: 'Marca' },
-  { key: 'brand', label: 'Nome no cabeçalho', type: 'text' },
+  { type: 'brands' },
+  { key: 'brand', label: 'Nome no cabeçalho', type: 'text', placeholder: 'Deixe vazio para mostrar só o ícone' },
+  { type: 'logos' },
+  { key: 'logoSize', label: 'Tamanho do ícone', type: 'range', min: 24, max: 140, unit: 'px', reset: 54 },
+  { key: 'brandSize', label: 'Tamanho do nome', type: 'range', min: 16, max: 72, unit: 'px', reset: 34 },
   { key: 'url', label: 'Link no rodapé', type: 'text' },
   { section: 'Elementos do carrossel' },
   { key: 'showHeader', label: 'Cabeçalho com logo', type: 'toggle' },
@@ -402,6 +419,32 @@ function fieldHtml(f, obj) {
           <input type="color" data-key="${f.key}" value="${esc(v)}" aria-label="${f.label}" />
           ${chips.map((c) => `<button type="button" class="chip${c === v ? ' is-on' : ''}" style="background:${c}" data-key="${f.key}" data-val="${c}" title="${c}"></button>`).join('')}
         </div></div>`;
+    }
+    case 'brands':
+      return `<div class="field"><span class="field-label">Marcas salvas</span>
+        <div class="brand-list">${allBrands()
+          .map((b) => `<div class="brand-item">
+            <button type="button" class="brand-btn" role="radio" aria-checked="${brandMatches(b)}" data-brand-apply="${b.id}">
+              <span class="brand-ico">${b.brandLogoDark || b.brandLogoLight ? `<img src="${b.brandLogoDark || b.brandLogoLight}" alt="" />` : ''}</span>
+              <span class="brand-name">${esc(b.name || 'Sem nome')}</span>
+            </button>
+            ${b.builtin ? '' : `<button type="button" class="brand-del" data-brand-delete="${b.id}" title="Apagar marca salva" aria-label="Apagar ${esc(b.name)}">${ICON.trash}</button>`}
+          </div>`)
+          .join('')}</div>
+        <button type="button" class="btn" data-brand-save ${allBrands().some(brandMatches) ? 'hidden' : ''}>Salvar marca atual</button>
+      </div>`;
+    case 'logos': {
+      const slot = (key, label, bg) => `<div class="logo-slot">
+          <span class="logo-prev logo-prev-${bg}">${obj[key] ? `<img src="${obj[key]}" alt="" />` : '<span>Sem logo</span>'}</span>
+          <span class="logo-meta"><span class="logo-label">${label}</span>
+            <span class="logo-actions"><button type="button" class="btn btn-sm" data-logo-pick="${key}">${obj[key] ? 'Trocar' : 'Enviar PNG'}</button>
+            ${obj[key] ? `<button type="button" class="btn btn-sm btn-ghost" data-logo-remove="${key}">Remover</button>` : ''}</span></span>
+        </div>`;
+      return `<div class="field"><span class="field-label">Ícone</span>
+        ${slot('brandLogoDark', 'Para fundos claros', 'light')}
+        ${slot('brandLogoLight', 'Para fundos escuros (opcional)', 'dark')}
+        <small class="hint">Use PNG com fundo transparente. Sem a versão para fundos escuros, a mesma imagem é usada nos dois.</small>
+      </div>`;
     }
     case 'toggle':
       return `<label class="field toggle"><input type="checkbox" data-key="${f.key}" ${v ? 'checked' : ''} /><span class="switch"></span><span>${f.label}</span></label>`;
@@ -475,6 +518,75 @@ function bindPanel(root, target, isProject) {
 bindPanel(els.inspector, slide, false);
 bindPanel(els.carousel, () => project, true);
 
+// Marca destacada e botão "Salvar" acompanham a digitação sem redesenhar o painel
+function refreshBrandState() {
+  els.carousel.querySelectorAll('[data-brand-apply]').forEach((btn) => {
+    const b = allBrands().find((x) => x.id === btn.dataset.brandApply);
+    btn.setAttribute('aria-checked', String(!!b && brandMatches(b)));
+  });
+  const save = els.carousel.querySelector('[data-brand-save]');
+  if (save) save.hidden = allBrands().some(brandMatches);
+}
+els.carousel.addEventListener('input', refreshBrandState);
+
+let logoSlot = null;
+els.carousel.addEventListener('click', async (e) => {
+  const apply = e.target.closest('[data-brand-apply]');
+  if (apply) {
+    const b = allBrands().find((x) => x.id === apply.dataset.brandApply);
+    if (!b) return;
+    project.brand = b.name;
+    for (const k of BRAND_KEYS) project[k] = b[k] ?? null;
+    changed({ structural: true, all: true });
+    return;
+  }
+  const del = e.target.closest('[data-brand-delete]');
+  if (del) {
+    const b = savedBrands.find((x) => x.id === del.dataset.brandDelete);
+    if (!b || !confirm(`Apagar a marca salva "${b.name}"?`)) return;
+    savedBrands = savedBrands.filter((x) => x !== b);
+    await saveBrands(savedBrands);
+    changed({ structural: true });
+    return;
+  }
+  if (e.target.closest('[data-brand-save]')) {
+    const name = (prompt('Nome para esta marca salva:', project.brand || 'Minha marca') || '').trim();
+    if (!name) return;
+    // o nome salvo também é o nome que aparece no cabeçalho
+    project.brand = name;
+    const b = { id: uid(), name };
+    for (const k of BRAND_KEYS) b[k] = project[k] ?? null;
+    savedBrands = [...savedBrands, b];
+    await saveBrands(savedBrands);
+    changed({ structural: true, all: true });
+    return;
+  }
+  const pick = e.target.closest('[data-logo-pick]');
+  if (pick) {
+    logoSlot = pick.dataset.logoPick;
+    els.logoInput.click();
+    return;
+  }
+  const remove = e.target.closest('[data-logo-remove]');
+  if (remove) {
+    project[remove.dataset.logoRemove] = null;
+    changed({ structural: true, all: true });
+  }
+});
+
+els.logoInput.addEventListener('change', async () => {
+  const file = els.logoInput.files[0];
+  els.logoInput.value = '';
+  if (!file || !file.type.startsWith('image/') || !logoSlot) return;
+  const data = await fileToDataUrl(file, 1200);
+  await loadImage(data);
+  project[logoSlot] = data;
+  // ao trocar por um logo próprio, a outra versão não pode continuar sendo o lobo da Vunno
+  const other = logoSlot === 'brandLogoDark' ? 'brandLogoLight' : 'brandLogoDark';
+  if (Object.values(VUNNO_LOGO).includes(project[other])) project[other] = null;
+  changed({ structural: true, all: true });
+});
+
 function syncRange(key) {
   const input = els.inspector.querySelector(`input[data-key="${key}"]`);
   if (!input) return;
@@ -487,7 +599,7 @@ function syncRange(key) {
 // ---------------------------------------------------------------------------
 
 // Reduz fotos muito grandes (até 2400px no maior lado) para manter o projeto leve.
-async function fileToDataUrl(file) {
+async function fileToDataUrl(file, max = 2400) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((res, rej) => {
@@ -496,7 +608,6 @@ async function fileToDataUrl(file) {
       i.onerror = rej;
       i.src = url;
     });
-    const max = 2400;
     const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * k);
@@ -628,6 +739,7 @@ async function exportSlide(i) {
   // garante que a foto está decodificada antes de desenhar
   const s = project.slides[i];
   if (s.photo) await loadImage(s.photo);
+  await Promise.all(['black', 'white'].map((tone) => logoSrc(project, tone)).filter(Boolean).map((src) => loadImage(src).catch(() => {})));
   const bg = backdropSrc(s);
   if (bg) await loadImage(bg).catch(() => {});
   await Promise.all(slideFamilies(s).map(ensureFamily));
@@ -750,6 +862,7 @@ document.addEventListener('keydown', (e) => {
     els.warning.hidden = false;
     els.warning.textContent = 'Não foi possível carregar fontes ou logos. Abra o site por um servidor (não direto do arquivo).';
   }
+  savedBrands = (await loadBrands().catch(() => null)) || [];
   const saved = await loadProject().catch(() => null);
   setProject(saved && saved.slides?.length ? saved : defaultProject());
   els.saveState.textContent = saved ? 'Projeto recuperado' : 'Salvo neste navegador';

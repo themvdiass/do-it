@@ -25,3 +25,7 @@ async function tx(mode, fn) {
 
 export const loadProject = () => tx('readonly', (s) => s.get(KEY));
 export const saveProject = (project) => tx('readwrite', (s) => s.put(structuredClone(project), KEY));
+
+// Marcas salvas pelo usuário (valem para todos os projetos)
+export const loadBrands = () => tx('readonly', (s) => s.get('brands'));
+export const saveBrands = (brands) => tx('readwrite', (s) => s.put(structuredClone(brands), 'brands'));

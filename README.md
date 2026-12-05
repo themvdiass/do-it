@@ -12,6 +12,7 @@ Editor no navegador para montar posts e carrosséis do Instagram no padrão visu
 - **Foto recortada (PNG ou WebP com fundo transparente):** a transparência é mantida e, na capa diagonal, a pessoa fica por cima dos grafismos, abaixo só do texto e do triângulo azul do canto.
 - **Fundo atrás da pessoa recortada:** seis locais desfocados (escritório, cidade à noite, café, barbearia, parque e estúdio, em `assets/fundos/`), uma cor livre ou uma imagem própria com desfoque ajustável.
 - **Destaque no título:** escreva `*trecho*` para pintar o trecho de azul ou aplicar o marca-texto.
+- **Marca no cabeçalho:** a Vunno vem pronta para aplicar com um clique. Também dá para enviar um logo PNG próprio (com versão opcional para fundos escuros), trocar o nome e ajustar o tamanho do ícone e do nome. "Salvar marca atual" guarda a combinação para usar em qualquer projeto.
 - **Carrossel:** cabeçalho com logo, contador `01 / 05`, rodapé com link, indicadores e o convite "Deslize". Cada item pode ser ligado ou desligado.
 - **Legenda do post:** texto do Instagram com contador de caracteres e de hashtags.
 
