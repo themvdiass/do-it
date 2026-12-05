@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=19';
-import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=19';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=20';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=20';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -499,13 +499,15 @@ function bindPanel(root, target, isProject) {
     const key = el.dataset.key;
     if (!key) return;
     const obj = target();
-    if (el.type === 'checkbox') obj[key] = el.checked;
-    if (key === 'shapeSeparate' && el.checked) {
-      obj.shapeColorTop = obj.shapeColor;
-      obj.shapeColorStrip = obj.shapeColor;
-      obj.shapeColorCorner = obj.shapeColor;
-    }
-    else if (el.type === 'range') {
+    if (el.type === 'checkbox') {
+      obj[key] = el.checked;
+      // ao ligar cores separadas, todas partem da cor atual
+      if (key === 'shapeSeparate' && el.checked) {
+        obj.shapeColorTop = obj.shapeColor;
+        obj.shapeColorStrip = obj.shapeColor;
+        obj.shapeColorCorner = obj.shapeColor;
+      }
+    } else if (el.type === 'range') {
       obj[key] = Number(el.value);
       const out = el.parentElement.querySelector('.range-val');
       if (out) out.textContent = `${el.value}${el.dataset.unit}`;
@@ -887,8 +889,13 @@ function queueSave() {
   }, 500);
 }
 
+const BOOL_SLIDE = ['showText', 'graphics', 'shapeSeparate'];
+const BOOL_PROJECT = ['showHeader', 'showCounter', 'showFooter', 'showDots', 'showSwipe'];
+const fixBool = (obj, keys) => keys.forEach((k) => { if (typeof obj[k] === 'string') obj[k] = true; });
+
 function migrateSlide(s) {
   const out = newSlide({ ...s });
+  fixBool(out, BOOL_SLIDE);
   if (s.font === 'leve' && !s.titleFont) Object.assign(out, { titleFont: 'Ubuntu', bodyFont: 'Ubuntu' });
   delete out.font;
   const presets = BACKDROPS.map(([id]) => id);
@@ -899,6 +906,7 @@ function migrateSlide(s) {
 function setProject(p) {
   const base = defaultProject();
   project = { ...base, ...p, slides: p.slides.map(migrateSlide) };
+  fixBool(project, BOOL_PROJECT);
   current = 0;
   els.projectName.value = project.name;
   els.caption.value = project.caption || '';
