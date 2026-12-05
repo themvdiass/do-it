@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=14';
-import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=14';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=16';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=16';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -17,7 +17,7 @@ function newSlide(over = {}) {
     showText: true,
     eyebrow: '', title: '', body: '', cta: '', footnote: '',
     titleSize: 84, bodySize: 32, eyebrowSize: 22, textWidth: 100,
-    align: 'center', vpos: 'center', highlight: 'cor', graphics: true,
+    align: 'center', vpos: 'center', highlight: 'cor', graphics: true, textGuard: 'halo',
     ...over,
   };
 }
@@ -359,6 +359,7 @@ const SLIDE_FIELDS = [
   { key: 'textWidth', label: 'Largura do texto', type: 'range', min: 40, max: 100, unit: '%', reset: 100, showIf: hasText },
   { key: 'align', label: 'Alinhamento', type: 'seg', options: [['left', 'Esquerda'], ['center', 'Centro']], showIf: (s) => hasText(s) && s.layout !== 'diagonal' },
   { key: 'vpos', label: 'Posição vertical', type: 'seg', options: [['top', 'Topo'], ['center', 'Meio'], ['bottom', 'Base']], showIf: hasText },
+  { key: 'textGuard', label: 'Texto sobre a foto', type: 'seg', options: [['halo', 'Brilho suave'], ['painel', 'Fundo'], ['nenhum', 'Nenhum']], showIf: (s) => hasText(s) && photoLayout(s) },
   { key: 'highlight', label: 'Destaque do título', type: 'seg', options: [['cor', 'Cor'], ['marca', 'Marca-texto'], ['nenhum', 'Nenhum']], showIf: hasText },
   { key: 'titleFont', label: 'Fonte do título', type: 'select', options: FONT_OPTIONS, showIf: hasText },
   { key: 'bodyFont', label: 'Fonte do texto', type: 'select', options: FONT_OPTIONS, showIf: hasText },

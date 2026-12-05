@@ -278,7 +278,9 @@ function layoutRich(ctx, text, style, maxW) {
   return { lines, spaceW, height: lines.length * size * style.lh };
 }
 
-function drawRich(ctx, laid, style, x, y, maxW, align) {
+// halo: cor do contorno suave. Quando dado, desenha só o contorno (passo 1);
+// o texto em si é desenhado numa segunda chamada, sem halo.
+function drawRich(ctx, laid, style, x, y, maxW, align, halo = null) {
   const { size, lh, ls, fontFor, color, hlColor, marker } = style;
   const lineH = size * lh;
   laid.lines.forEach((line, i) => {
@@ -295,6 +297,25 @@ function drawRich(ctx, laid, style, x, y, maxW, align) {
         cx += p.w;
       }
     });
+
+    if (halo) {
+      ctx.save();
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = halo;
+      ctx.strokeStyle = halo;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(2, size * 0.05);
+      ctx.shadowColor = halo;
+      ctx.shadowBlur = Math.min(60, Math.max(14, size * 0.7));
+      for (const p of placed) {
+        setFont(ctx, fontFor(p.hl), ls, size);
+        // várias passadas com sombra larga: brilho difuso, sem contorno marcado
+        for (let k = 0; k < 3; k++) ctx.strokeText(p.t, p.x, baseline);
+      }
+      ctx.restore();
+      return;
+    }
 
     // marca-texto atrás dos trechos destacados (une palavras vizinhas)
     if (marker) {
@@ -525,24 +546,53 @@ function buildTextBlock(ctx, slide, t, maxW) {
   return { items, cta, height, ty };
 }
 
-function drawTextBlock(ctx, block, align, t, x, y, maxW) {
-  let cy = y;
-  for (const it of block.items) {
-    cy += it.gap;
-    drawRich(ctx, it.laid, it.style, x, cy, maxW, align);
-    cy += it.laid.height;
+function drawTextBlock(ctx, block, align, t, x, y, maxW, guard = 'nenhum') {
+  // proteção para o texto quando ele passa por cima da foto
+  if (guard === 'painel') {
+    const widths = block.items.flatMap((it) => it.laid.lines.map((l) => l.w));
+    if (block.cta) widths.push(block.cta.w);
+    const w = Math.min(maxW, Math.max(0, ...widths));
+    const px = align === 'center' ? x + (maxW - w) / 2 : x;
+    const pad = 30;
+    ctx.save();
+    ctx.fillStyle = rgba(t.bg, 0.86);
+    roundRect(ctx, px - pad, y - pad, w + pad * 2, block.height + pad * 2, 26);
+    ctx.fill();
+    ctx.restore();
   }
-  if (block.cta) {
-    const { size, text, w, gap } = block.cta;
-    cy += gap;
-    const mid = cy + (size * 1.3) / 2;
-    const sx = align === 'center' ? x + (maxW - w) / 2 : x;
-    setFont(ctx, block.ty.cta(size), 0, size);
-    ctx.fillStyle = t.accent;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText(text, sx, mid);
-    drawArrow(ctx, sx + w - size, mid, size, t.accent);
+  const passes = guard === 'halo' ? [t.bg, null] : [null];
+  for (const halo of passes) {
+    let cy = y;
+    for (const it of block.items) {
+      cy += it.gap;
+      drawRich(ctx, it.laid, it.style, x, cy, maxW, align, halo);
+      cy += it.laid.height;
+    }
+    if (block.cta) {
+      const { size, text, w, gap } = block.cta;
+      cy += gap;
+      const mid = cy + (size * 1.3) / 2;
+      const sx = align === 'center' ? x + (maxW - w) / 2 : x;
+      ctx.save();
+      setFont(ctx, block.ty.cta(size), 0, size);
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      if (halo) {
+        ctx.fillStyle = halo;
+        ctx.strokeStyle = halo;
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(2, size * 0.05);
+        ctx.shadowColor = halo;
+        ctx.shadowBlur = Math.min(60, Math.max(14, size * 0.7));
+        for (let k = 0; k < 3; k++) ctx.strokeText(text, sx, mid);
+        drawArrow(ctx, sx + w - size, mid, size, halo);
+      } else {
+        ctx.fillStyle = t.accent;
+        ctx.fillText(text, sx, mid);
+        drawArrow(ctx, sx + w - size, mid, size, t.accent);
+      }
+      ctx.restore();
+    }
   }
 }
 
@@ -680,7 +730,7 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     if (block.height > avail + 1) overflow = true;
     // a largura também pode estourar (palavra única maior que a área)
     for (const it of block.items) if (it.laid.lines.some((l) => l.w > textW + 1)) overflow = true;
-    drawTextBlock(ctx, block, align, t, textX, y, textW);
+    drawTextBlock(ctx, block, align, t, textX, y, textW, usesPhoto(slide) ? slide.textGuard || 'halo' : 'nenhum');
     // onda de baixo da capa diagonal acompanha o fim do texto, sem encostar nele
     if (slide.layout === 'diagonal' && slide.graphics) {
       const wy = y + block.height + 64;
