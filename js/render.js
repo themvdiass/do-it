@@ -44,6 +44,7 @@ const fam = (name) => FONT_FAMILIES[name] || FONT_FAMILIES['Plus Jakarta Sans'];
 const css = (name, weight, size) => `${weight} ${size}px "${name}", "Plus Jakarta Sans", sans-serif`;
 
 export const usesPhoto = (slide) => slide.layout !== 'texto';
+export const isPhoneLayout = (slide) => slide.layout === 'celular' || slide.layout === 'celular-lado';
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -103,6 +104,25 @@ function drawArrow(ctx, x, cy, size, color) {
   ctx.stroke();
   ctx.restore();
 }
+
+// Seta diagonal (↗) usada no botão de chamada
+function drawArrowUpRight(ctx, x, cy, size, color) {
+  const k = size / 24;
+  ctx.save();
+  ctx.translate(x, cy - size / 2);
+  ctx.scale(k, k);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(6, 18); ctx.lineTo(18, 6);
+  ctx.moveTo(8, 6); ctx.lineTo(18, 6); ctx.lineTo(18, 16);
+  ctx.stroke();
+  ctx.restore();
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 function drawContain(ctx, img, x, y, w, h) {
   const s = Math.min(w / img.naturalWidth, h / img.naturalHeight);
@@ -381,7 +401,25 @@ function drawHeader(ctx, project, idx, total, assets, colors) {
       ctx.fillText(project.brand, textX, cy + 1);
     }
   }
-  if (project.showCounter && total > 1) {
+  // link em pílula no canto superior direito (ocupa o lugar do contador)
+  if (colors.pill && project.url) {
+    setFont(ctx, '500 24px Inter', 0, 24);
+    const tw = ctx.measureText(project.url).width;
+    const h = 54;
+    const w = tw + 52;
+    const x = W - PAD - w;
+    ctx.fillStyle = colors.pill.fill;
+    roundRect(ctx, x, cy - h / 2, w, h, h / 2);
+    ctx.fill();
+    ctx.strokeStyle = colors.pill.stroke;
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, x + 0.75, cy - h / 2 + 0.75, w - 1.5, h - 1.5, h / 2);
+    ctx.stroke();
+    ctx.fillStyle = colors.pill.text;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(project.url, x + 26, cy + 1);
+  } else if (project.showCounter && total > 1) {
     const num = String(idx + 1).padStart(2, '0');
     const tot = String(total).padStart(2, '0');
     setFont(ctx, '600 25px Inter', 0.08, 25);
@@ -402,7 +440,7 @@ function drawHeader(ctx, project, idx, total, assets, colors) {
 
 const FOOT_DIV_Y = H - 108;
 
-function drawFooter(ctx, project, idx, total, t) {
+function drawFooter(ctx, project, idx, total, t, slide) {
   ctx.fillStyle = t.divider;
   ctx.fillRect(PAD, FOOT_DIV_Y, W - PAD * 2, 1.5);
   const cy = FOOT_DIV_Y + 35;
@@ -417,7 +455,16 @@ function drawFooter(ctx, project, idx, total, t) {
 
   let right = W - PAD;
   const isLast = idx === total - 1;
-  if (project.showSwipe && total > 1 && !isLast) {
+  const extra = (slide.footerRight || '').trim();
+  if (extra) {
+    // texto próprio do slide no lugar do "Deslize"
+    setFont(ctx, '600 23px Inter', 0, 23);
+    ctx.fillStyle = t.fg;
+    ctx.textAlign = 'right';
+    ctx.fillText(extra, right, cy);
+    right -= ctx.measureText(extra).width + 26;
+    ctx.textAlign = 'left';
+  } else if (project.showSwipe && total > 1 && !isLast) {
     drawArrow(ctx, right - 24, cy, 24, t.fg);
     setFont(ctx, '500 23px Inter', 0, 23);
     ctx.fillStyle = t.fg;
@@ -515,6 +562,155 @@ function drawDiagonalGraphics(ctx, t, slide, topW = 385) {
 }
 
 // ---------------------------------------------------------------------------
+// Celular (desenhado no próprio slide; a foto enviada vira a tela)
+// ---------------------------------------------------------------------------
+
+const PHONE_RATIO = 2.06;
+const PHONE_COLORS = {
+  preto: { body: '#1d1d21', rim: '#55555d', btn: '#2c2c32' },
+  prata: { body: '#d9dadf', rim: '#f6f6f8', btn: '#babbc2' },
+  branco: { body: '#f3f3f5', rim: '#ffffff', btn: '#d6d7dc' },
+};
+
+// Posição padrão do celular em cada modelo, sem os ajustes do usuário
+function phoneBase(slide) {
+  const k = (slide.phoneSize || 100) / 100;
+  if (slide.layout === 'celular') {
+    const w = Math.round(500 * k);
+    const h = Math.round(w * PHONE_RATIO);
+    return { x: Math.round((W - w) / 2), y: 610, w, h };
+  }
+  const w = Math.round(410 * k);
+  const h = Math.round(w * PHONE_RATIO);
+  return { x: W - PAD - w, y: Math.round((190 + FOOT_DIV_Y - h) / 2), w, h };
+}
+
+export function phoneGeom(slide) {
+  const b = phoneBase(slide);
+  return { ...b, x: b.x + (slide.phoneX || 0), y: b.y + (slide.phoneY || 0) };
+}
+
+function screenRect(g) {
+  const b = Math.round(g.w * 0.034);
+  return { x: g.x + b, y: g.y + b, w: g.w - b * 2, h: g.h - b * 2, r: g.w * 0.155 - b };
+}
+
+// Quanto a imagem pode andar dentro da tela sem deixar borda vazia.
+function screenLimits(slide, img) {
+  if (!img) return { mx: 0, my: 0 };
+  const sr = screenRect(phoneGeom(slide));
+  const base = Math.max(sr.w / img.naturalWidth, sr.h / img.naturalHeight);
+  const s = base * (Math.max(100, slide.photoZoom) / 100);
+  return {
+    mx: Math.max(0, (img.naturalWidth * s - sr.w) / 2),
+    my: Math.max(0, (img.naturalHeight * s - sr.h) / 2),
+  };
+}
+
+/**
+ * Mantém o celular no slide e a imagem cobrindo a tela inteira.
+ * Ajusta o próprio slide; devolve true se algum valor mudou.
+ */
+export function clampPhone(slide, img) {
+  const before = [slide.phoneX, slide.phoneY, slide.photoX, slide.photoY, slide.photoZoom].join();
+  slide.photoZoom = clamp(Math.round(slide.photoZoom), 100, 400);
+  const b = phoneBase(slide);
+  // pelo menos metade da largura e um terço da altura continuam visíveis
+  slide.phoneX = Math.round(clamp(slide.phoneX || 0, -b.x - b.w * 0.5, W - b.w * 0.5 - b.x));
+  slide.phoneY = Math.round(clamp(slide.phoneY || 0, -b.y - b.h * 0.5, H - b.h * 0.33 - b.y));
+  const { mx, my } = screenLimits(slide, img);
+  slide.photoX = Math.round(clamp(slide.photoX || 0, -mx, mx));
+  slide.photoY = Math.round(clamp(slide.photoY || 0, -my, my));
+  return before !== [slide.phoneX, slide.phoneY, slide.photoX, slide.photoY, slide.photoZoom].join();
+}
+
+function drawPhoneGlow(ctx, g, slide) {
+  const cx = g.x + g.w / 2;
+  const cy = g.y + g.h * 0.42;
+  const r = g.w * 1.2;
+  const col = /^#[0-9a-f]{6}$/i.test(slide.shapeColor || '') ? slide.shapeColor : '#0071e3';
+  const dark = slide.theme !== 'claro';
+  const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  grd.addColorStop(0, rgba(col, dark ? 0.55 : 0.24));
+  grd.addColorStop(0.5, rgba(col, dark ? 0.18 : 0.08));
+  grd.addColorStop(1, rgba(col, 0));
+  ctx.fillStyle = grd;
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+}
+
+function drawPhone(ctx, slide, g, img, t, preview) {
+  const c = PHONE_COLORS[slide.phoneColor] || PHONE_COLORS.preto;
+  const R = g.w * 0.155;
+
+  // botões laterais, atrás do corpo
+  const bw = Math.max(4, g.w * 0.011);
+  ctx.fillStyle = c.btn;
+  for (const [top, len] of [[0.17, 0.045], [0.245, 0.075], [0.335, 0.075]]) {
+    roundRect(ctx, g.x - bw, g.y + g.h * top, bw * 2, g.h * len, bw);
+    ctx.fill();
+  }
+  roundRect(ctx, g.x + g.w - bw, g.y + g.h * 0.27, bw * 2, g.h * 0.11, bw);
+  ctx.fill();
+
+  // corpo com sombra
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.3)';
+  ctx.shadowBlur = g.w * 0.12;
+  ctx.shadowOffsetY = g.w * 0.04;
+  ctx.fillStyle = c.body;
+  roundRect(ctx, g.x, g.y, g.w, g.h, R);
+  ctx.fill();
+  ctx.restore();
+
+  // aro claro e moldura preta da tela
+  const lw = Math.max(2, g.w * 0.006);
+  ctx.strokeStyle = c.rim;
+  ctx.lineWidth = lw;
+  roundRect(ctx, g.x + lw / 2, g.y + lw / 2, g.w - lw, g.h - lw, R - lw / 2);
+  ctx.stroke();
+  const i = g.w * 0.013;
+  ctx.fillStyle = '#050506';
+  roundRect(ctx, g.x + i, g.y + i, g.w - i * 2, g.h - i * 2, R - i);
+  ctx.fill();
+
+  // tela
+  const sr = screenRect(g);
+  ctx.save();
+  roundRect(ctx, sr.x, sr.y, sr.w, sr.h, sr.r);
+  ctx.clip();
+  if (img) {
+    // a imagem sempre cobre a tela inteira: zoom mínimo de 100% e deslocamento limitado
+    const { mx, my } = screenLimits(slide, img);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sr.x, sr.y, sr.w, sr.h);
+    drawCover(ctx, img, sr, Math.max(100, slide.photoZoom), clamp(slide.photoX || 0, -mx, mx), clamp(slide.photoY || 0, -my, my));
+  } else {
+    ctx.fillStyle = slide.theme === 'claro' ? '#e9eaee' : '#1c1c21';
+    ctx.fillRect(sr.x, sr.y, sr.w, sr.h);
+    if (preview) {
+      ctx.fillStyle = slide.theme === 'claro' ? '#8a8d95' : 'rgba(255,255,255,0.6)';
+      setFont(ctx, `500 ${Math.round(g.w * 0.055)}px Inter`);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const mid = Math.max(sr.y + sr.h * 0.3, Math.min(sr.y + sr.h / 2, H - 200));
+      ctx.fillText('Envie a captura', sr.x + sr.w / 2, mid - g.w * 0.04);
+      ctx.fillText('de tela no painel', sr.x + sr.w / 2, mid + g.w * 0.04);
+      ctx.textAlign = 'left';
+    }
+  }
+  ctx.restore();
+
+  // ilha da câmera
+  if (slide.phoneIsland) {
+    const iw = g.w * 0.27;
+    const ih = g.w * 0.075;
+    ctx.fillStyle = '#050506';
+    roundRect(ctx, g.x + (g.w - iw) / 2, sr.y + g.w * 0.028, iw, ih, ih / 2);
+    ctx.fill();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Bloco de texto (sobretítulo, título, apoio, chamada)
 // ---------------------------------------------------------------------------
 
@@ -554,21 +750,72 @@ function buildTextBlock(ctx, slide, t, maxW) {
   }
   for (const it of items) it.laid = layoutRich(ctx, it.text, it.style, maxW);
 
-  let cta = null;
-  if (slide.cta.trim()) {
-    const size = Math.round(slide.bodySize * 0.88);
-    setFont(ctx, ty.cta(size), 0, size);
-    cta = { size, text: slide.cta.trim(), w: ctx.measureText(slide.cta.trim()).width + 14 + size, gap: items.length ? Math.round(size * 1.3) : 0 };
+  // lista de destaques: blocos separados por linha em branco; 1ª linha é o título
+  let list = null;
+  const entries = String(slide.items || '')
+    .split(/\n\s*\n/)
+    .map((b) => b.split('\n').map((l) => l.trim()).filter(Boolean))
+    .filter((l) => l.length)
+    .map((l) => ({ title: l[0], desc: l.slice(1).join(' ') }));
+  if (entries.length) {
+    const ts = Math.round(slide.bodySize * 0.84);
+    const ds = Math.round(slide.bodySize * 0.7);
+    const indent = Math.round(ts * 0.95);
+    const bar = Math.max(3, Math.round(ts * 0.13));
+    const titleStyle = { size: ts, lh: 1.3, ls: -0.01, fontFor: () => css(bodyName, 700, ts), color: t.fg, hlColor: t.accent };
+    const descStyle = { size: ds, lh: 1.42, ls: 0, fontFor: (hl) => css(bodyName, hl ? 600 : 400, ds), color: t.muted, hlColor: t.fg };
+    const innerGap = Math.round(ds * 0.3);
+    const laidEntries = entries.map(({ title, desc }) => {
+      const tl = layoutRich(ctx, title, titleStyle, maxW - indent);
+      const dl = desc ? layoutRich(ctx, desc, descStyle, maxW - indent) : null;
+      return { tl, dl, h: tl.height + (dl ? innerGap + dl.height : 0) };
+    });
+    const between = Math.round(ts * 1.05);
+    const w = indent + Math.max(...laidEntries.flatMap((e) => [...e.tl.lines, ...(e.dl ? e.dl.lines : [])].map((l) => l.w)));
+    list = {
+      entries: laidEntries, titleStyle, descStyle, indent, bar, innerGap, between, w,
+      gap: items.length ? Math.round(slide.bodySize * 1.15) : 0,
+      height: laidEntries.reduce((a, e) => a + e.h, 0) + between * (laidEntries.length - 1),
+    };
   }
 
-  const height = items.reduce((a, it) => a + it.gap + it.laid.height, 0) + (cta ? cta.gap + cta.size * 1.3 : 0);
-  return { items, cta, height, ty };
+  let cta = null;
+  if (slide.cta.trim()) {
+    const text = slide.cta.trim();
+    if (slide.ctaStyle === 'botao') {
+      const size = Math.round(slide.bodySize * 0.84);
+      setFont(ctx, ty.cta(size), 0, size);
+      const arrow = Math.round(size * 0.78);
+      const padX = Math.round(size * 1.15);
+      const tw = ctx.measureText(text).width;
+      cta = {
+        button: true, size, text, arrow, padX, tw,
+        w: tw + size * 0.45 + arrow + padX * 2, h: Math.round(size * 2.5),
+        gap: items.length || list ? Math.round(size * 1.6) : 0,
+      };
+    } else {
+      const size = Math.round(slide.bodySize * 0.88);
+      setFont(ctx, ty.cta(size), 0, size);
+      cta = { size, text, w: ctx.measureText(text).width + 14 + size, h: size * 1.3, gap: items.length || list ? Math.round(size * 1.3) : 0 };
+    }
+  }
+
+  const height = items.reduce((a, it) => a + it.gap + it.laid.height, 0)
+    + (list ? list.gap + list.height : 0)
+    + (cta ? cta.gap + cta.h : 0);
+  return { items, list, cta, height, ty };
+}
+
+// Cor do botão de chamada: azul da marca; no tema azul, botão branco
+function buttonColors(t) {
+  return t.bg === '#0071e3' ? { bg: '#ffffff', fg: '#0071e3' } : { bg: '#0071e3', fg: '#ffffff' };
 }
 
 function drawTextBlock(ctx, block, align, t, x, y, maxW, guard = 'nenhum') {
   // proteção para o texto quando ele passa por cima da foto
   if (guard === 'painel') {
     const widths = block.items.flatMap((it) => it.laid.lines.map((l) => l.w));
+    if (block.list) widths.push(block.list.w);
     if (block.cta) widths.push(block.cta.w);
     const w = Math.min(maxW, Math.max(0, ...widths));
     const px = align === 'center' ? x + (maxW - w) / 2 : x;
@@ -587,7 +834,40 @@ function drawTextBlock(ctx, block, align, t, x, y, maxW, guard = 'nenhum') {
       drawRich(ctx, it.laid, it.style, x, cy, maxW, align, halo);
       cy += it.laid.height;
     }
-    if (block.cta) {
+    if (block.list) {
+      const L = block.list;
+      cy += L.gap;
+      const lx = align === 'center' ? x + (maxW - L.w) / 2 : x;
+      for (const e of L.entries) {
+        if (!halo) {
+          ctx.fillStyle = t.accent;
+          ctx.fillRect(lx, cy + 2, L.bar, e.h - 4);
+        }
+        drawRich(ctx, e.tl, L.titleStyle, lx + L.indent, cy, maxW - L.indent, 'left', halo);
+        if (e.dl) drawRich(ctx, e.dl, L.descStyle, lx + L.indent, cy + e.tl.height + L.innerGap, maxW - L.indent, 'left', halo);
+        cy += e.h + L.between;
+      }
+      cy -= L.between;
+    }
+    if (block.cta?.button) {
+      const { size, text, w, h, gap, arrow, padX, tw } = block.cta;
+      cy += gap;
+      if (!halo) {
+        const sx = align === 'center' ? x + (maxW - w) / 2 : x;
+        const col = buttonColors(t);
+        ctx.save();
+        ctx.fillStyle = col.bg;
+        roundRect(ctx, sx, cy, w, h, h / 2);
+        ctx.fill();
+        setFont(ctx, block.ty.cta(size), 0, size);
+        ctx.fillStyle = col.fg;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.fillText(text, sx + padX, cy + h / 2 + 1);
+        drawArrowUpRight(ctx, sx + padX + tw + size * 0.45, cy + h / 2, arrow, col.fg);
+        ctx.restore();
+      }
+    } else if (block.cta) {
       const { size, text, w, gap } = block.cta;
       cy += gap;
       const mid = cy + (size * 1.3) / 2;
@@ -639,6 +919,12 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
   let regionTop = project.showHeader || (project.showCounter && total > 1) ? 190 : PAD;
   let regionBottom;
   const headerColors = { logo: t.logo, brand: t.fg, counter: t.muted };
+  if (slide.urlPill) {
+    headerColors.pill = slide.theme === 'claro'
+      ? { fill: 'rgba(5,5,6,0.04)', stroke: t.divider, text: t.fg }
+      : { fill: 'rgba(255,255,255,0.08)', stroke: 'rgba(255,255,255,0.2)', text: t.fg };
+  }
+  let phone = null;
 
   // ---- fundo por layout
   if (slide.layout === 'foto-fundo') {
@@ -683,6 +969,52 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview, assets);
     ctx.restore();
     regionTop = photoRect.y + photoRect.h + 56;
+  } else if (slide.layout === 'foto-topo') {
+    // foto de ponta a ponta no alto, dissolvendo na cor do fundo
+    const ph = Math.round(H * (slide.photoHeight / 100));
+    photoRect = { x: 0, y: 0, w: W, h: ph };
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, ph);
+    ctx.clip();
+    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview, assets);
+    ctx.restore();
+    const fade = Math.round(ph * 0.42);
+    const g = ctx.createLinearGradient(0, ph - fade, 0, ph);
+    g.addColorStop(0, rgba(t.bg, 0));
+    g.addColorStop(1, t.bg);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, ph - fade, W, fade + 1);
+    // véu suave no alto para o logo e o contador não sumirem na foto
+    if (project.showHeader || project.showCounter || slide.urlPill) {
+      const v = ctx.createLinearGradient(0, 0, 0, 240);
+      v.addColorStop(0, rgba(t.bg, 0.72));
+      v.addColorStop(1, rgba(t.bg, 0));
+      ctx.fillStyle = v;
+      ctx.fillRect(0, 0, W, 240);
+    }
+    regionTop = ph + 10;
+  } else if (isPhoneLayout(slide)) {
+    phone = phoneGeom(slide);
+    if (slide.phoneGlow) drawPhoneGlow(ctx, phone, slide);
+    drawPhone(ctx, slide, phone, img, t, preview);
+    if (slide.layout === 'celular') {
+      regionBottom = phone.y - 48;
+      // com rodapé, o celular "afunda" atrás dele em vez de passar por cima do link
+      if (showFooter && phone.y + phone.h > FOOT_DIV_Y - 90) {
+        const top = FOOT_DIV_Y - 90;
+        const g = ctx.createLinearGradient(0, top, 0, FOOT_DIV_Y - 14);
+        g.addColorStop(0, rgba(t.bg, 0));
+        g.addColorStop(1, t.bg);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, top, W, FOOT_DIV_Y - 14 - top);
+        ctx.fillStyle = t.bg;
+        ctx.fillRect(0, FOOT_DIV_Y - 14, W, H);
+      }
+    } else {
+      // texto na coluna da esquerda, até um respiro antes do celular
+      textW = Math.max(240, phone.x - 56 - PAD) * (slide.textWidth / 100);
+    }
   } else if (slide.layout === 'diagonal') {
     photoRect = { x: 330, y: 0, w: 750, h: H, labelX: 800 };
     if (img && assets.hasAlpha(slide.photo)) {
@@ -715,10 +1047,11 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
       headerX: 64,
       counter: lightBehind ? t.muted : '#ffffff', counterShadow: !lightBehind,
     });
+    if (headerColors.pill) headerColors.pill = { fill: 'rgba(5,5,6,0.45)', stroke: 'rgba(255,255,255,0.35)', text: '#ffffff' };
   }
 
-  // na capa diagonal o texto é sempre alinhado à esquerda, como no padrão Vunno
-  const align = slide.layout === 'diagonal' ? 'left' : slide.align;
+  // na capa diagonal e ao lado do celular o texto é sempre alinhado à esquerda
+  const align = slide.layout === 'diagonal' || slide.layout === 'celular-lado' ? 'left' : slide.align;
   if (align === 'center') textX = (W - textW) / 2;
 
   // ---- letras miúdas (sempre no rodapé, acima da divisória)
@@ -749,7 +1082,11 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     if (block.height > avail + 1) overflow = true;
     // a largura também pode estourar (palavra única maior que a área)
     for (const it of block.items) if (it.laid.lines.some((l) => l.w > textW + 1)) overflow = true;
-    drawTextBlock(ctx, block, align, t, textX, y, textW, usesPhoto(slide) ? slide.textGuard || 'halo' : 'nenhum');
+    for (const e of block.list?.entries || []) {
+      if ([...e.tl.lines, ...(e.dl ? e.dl.lines : [])].some((l) => l.w > textW - block.list.indent + 1)) overflow = true;
+    }
+    const guard = usesPhoto(slide) && !isPhoneLayout(slide) ? slide.textGuard || 'halo' : 'nenhum';
+    drawTextBlock(ctx, block, align, t, textX, y, textW, guard);
     // onda de baixo da capa diagonal acompanha o fim do texto, sem encostar nele
     if (slide.layout === 'diagonal' && slide.graphics) {
       const wy = y + block.height + 64;
@@ -759,8 +1096,8 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
 
   // ---- cabeçalho e rodapé por cima de tudo
   drawHeader(ctx, project, index, total, assets, headerColors);
-  if (showFooter) drawFooter(ctx, project, index, total, t);
+  if (showFooter) drawFooter(ctx, project, index, total, t, slide);
 
   ctx.restore();
-  return { overflow, photoRect };
+  return { overflow, photoRect, phone };
 }

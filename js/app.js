@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=20';
-import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=20';
+import { W, H, drawSlide, usesPhoto, isPhoneLayout, clampPhone, FONT_FAMILIES, BACKDROPS, backdropSrc, VUNNO_LOGO, logoSrc } from './render.js?v=21';
+import { loadProject, saveProject, loadBrands, saveBrands } from './storage.js?v=21';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -14,8 +14,10 @@ function newSlide(over = {}) {
     photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
     photoBg: 'escritorio', photoBgColor: '#1f3a5f', photoBgImage: null, photoBgBlur: 0, photoBgX: 0,
     shapeColor: '#0071e3', shapeSeparate: false, shapeColorTop: '#0071e3', shapeColorStrip: '#0071e3', shapeColorCorner: '#0071e3',
+    phoneSize: 100, phoneX: 0, phoneY: 0, phoneColor: 'preto', phoneIsland: true, phoneGlow: true, dragTarget: 'tela',
     showText: true,
-    eyebrow: '', title: '', body: '', cta: '', footnote: '',
+    eyebrow: '', title: '', body: '', items: '', cta: '', ctaStyle: 'seta', footnote: '',
+    urlPill: false, footerRight: '',
     titleSize: 84, bodySize: 32, eyebrowSize: 22, textWidth: 100,
     align: 'center', vpos: 'center', highlight: 'cor', graphics: true, textGuard: 'halo',
     ...over,
@@ -224,7 +226,7 @@ function renderMain() {
   lastPhotoRect = info.photoRect;
   els.warning.hidden = !info.overflow;
   els.stageLabel.textContent = `Slide ${current + 1} de ${project.slides.length}`;
-  canvas.classList.toggle('can-drag', usesPhoto(slide()) && !!slide().photo);
+  canvas.classList.toggle('can-drag', usesPhoto(slide()) && (!!slide().photo || isPhone(slide())));
 }
 
 const offscreen = document.createElement('canvas');
@@ -314,7 +316,9 @@ $('#add-slide').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 
 const photoLayout = (s) => usesPhoto(s);
-const isCutout = (s) => !!s.photo && assets.hasAlpha(s.photo);
+const isPhone = (s) => isPhoneLayout(s);
+const plainPhoto = (s) => photoLayout(s) && !isPhone(s);
+const isCutout = (s) => !!s.photo && assets.hasAlpha(s.photo) && !isPhone(s);
 const hasText = (s) => s.showText;
 
 const FONT_OPTIONS = Object.keys(FONT_FAMILIES).map((n) => [n, FONT_FAMILIES[n].serif ? `${n} (serifa)` : n]);
@@ -322,16 +326,33 @@ const FONT_OPTIONS = Object.keys(FONT_FAMILIES).map((n) => [n, FONT_FAMILIES[n].
 const SLIDE_FIELDS = [
   { type: 'brandlink' },
   { section: 'Layout' },
-  { key: 'layout', type: 'seg', options: [['texto', 'Só texto'], ['foto-fundo', 'Foto de fundo'], ['foto-card', 'Foto + texto'], ['diagonal', 'Capa diagonal']] },
+  { key: 'layout', type: 'seg', options: [
+    ['texto', 'Só texto'], ['foto-fundo', 'Foto de fundo'], ['foto-card', 'Foto + texto'], ['foto-topo', 'Foto no topo'],
+    ['diagonal', 'Capa diagonal'], ['celular', 'Celular abaixo'], ['celular-lado', 'Texto + celular'],
+  ] },
   { key: 'theme', label: 'Tema', type: 'seg', options: [['claro', 'Claro'], ['escuro', 'Escuro'], ['azul', 'Azul']] },
 
-  { section: 'Foto', showIf: photoLayout },
+  { section: 'Foto', showIf: plainPhoto },
+  { section: 'Tela do celular', showIf: isPhone },
   { type: 'photo', showIf: photoLayout },
-  { key: 'photoZoom', label: 'Zoom', type: 'range', min: 50, max: 400, unit: '%', reset: 100, showIf: photoLayout },
-  { key: 'photoX', label: 'Posição horizontal', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: photoLayout },
-  { key: 'photoY', label: 'Posição vertical', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: photoLayout },
+  { key: 'photoZoom', label: 'Zoom', type: 'range', min: 50, max: 400, unit: '%', reset: 100, showIf: plainPhoto },
+  { key: 'photoX', label: 'Posição horizontal', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: plainPhoto },
+  { key: 'photoY', label: 'Posição vertical', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: plainPhoto },
+  { key: 'photoZoom', label: 'Zoom da tela', type: 'range', min: 100, max: 400, unit: '%', reset: 100, showIf: isPhone },
+  { key: 'photoX', label: 'Imagem na tela: horizontal', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: isPhone },
+  { key: 'photoY', label: 'Imagem na tela: vertical', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: isPhone },
   { key: 'overlay', label: 'Véu para leitura', type: 'range', min: 0, max: 100, unit: '%', reset: 65, showIf: (s) => s.layout === 'foto-fundo' },
-  { key: 'photoHeight', label: 'Altura da foto', type: 'range', min: 25, max: 65, unit: '%', reset: 42, showIf: (s) => s.layout === 'foto-card' },
+  { key: 'photoHeight', label: 'Altura da foto', type: 'range', min: 25, max: 65, unit: '%', reset: 42, showIf: (s) => s.layout === 'foto-card' || s.layout === 'foto-topo' },
+
+  { section: 'Celular', showIf: isPhone },
+  { key: 'dragTarget', label: 'Arrastar no preview move', type: 'seg', options: [['tela', 'A imagem da tela'], ['celular', 'O celular']], showIf: isPhone },
+  { key: 'phoneSize', label: 'Tamanho do celular', type: 'range', min: 60, max: 140, unit: '%', reset: 100, showIf: isPhone },
+  { key: 'phoneX', label: 'Posição horizontal', type: 'range', min: -700, max: 700, unit: 'px', reset: 0, showIf: isPhone },
+  { key: 'phoneY', label: 'Posição vertical', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: isPhone },
+  { key: 'phoneColor', label: 'Cor do aparelho', type: 'seg', options: [['preto', 'Preto'], ['prata', 'Prata'], ['branco', 'Branco']], showIf: isPhone },
+  { key: 'phoneIsland', label: 'Ilha da câmera no topo da tela', type: 'toggle', showIf: isPhone },
+  { key: 'phoneGlow', label: 'Brilho atrás do celular', type: 'toggle', showIf: isPhone },
+  { key: 'shapeColor', label: 'Cor do brilho', type: 'color', showIf: (s) => isPhone(s) && s.phoneGlow },
   { key: 'photoBg', label: 'Fundo atrás da pessoa', type: 'backdrop', showIf: (s) => photoLayout(s) && isCutout(s) },
   { key: 'photoBgColor', label: 'Cor do fundo', type: 'color', showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg === 'cor' },
   { key: 'photoBgX', label: 'Parte da foto visível', type: 'range', min: -100, max: 100, unit: '', reset: 0,
@@ -351,17 +372,26 @@ const SLIDE_FIELDS = [
   { key: 'eyebrow', label: 'Sobretítulo', type: 'text', placeholder: 'Ex.: Como funciona', showIf: hasText },
   { key: 'title', label: 'Título', type: 'textarea', rows: 3, hint: 'Use *asteriscos* para destacar. Enter quebra a linha.', showIf: hasText },
   { key: 'body', label: 'Texto de apoio', type: 'textarea', rows: 3, showIf: hasText },
-  { key: 'cta', label: 'Chamada com seta', type: 'text', placeholder: 'Ex.: Veja como funciona', showIf: hasText },
+  { key: 'items', label: 'Lista de destaques', type: 'textarea', rows: 5, showIf: hasText,
+    placeholder: 'Identidade em destaque\nFoto de capa, logo e selo verificado.\n\nTudo em um toque\nWhatsApp, Instagram e botão de agendar.',
+    hint: 'Primeira linha: título do item. Linha seguinte: descrição. Deixe uma linha em branco entre os itens.' },
+  { key: 'cta', label: 'Chamada', type: 'text', placeholder: 'Ex.: Teste grátis', showIf: hasText },
+  { key: 'ctaStyle', label: 'Estilo da chamada', type: 'seg', options: [['seta', 'Link com seta'], ['botao', 'Botão']], showIf: hasText },
   { key: 'footnote', label: 'Letras miúdas (rodapé)', type: 'textarea', rows: 2, placeholder: 'Regulamento, termos…' },
+
+  { section: 'Topo e rodapé deste slide' },
+  { key: 'urlPill', label: 'Link no canto superior (no lugar do contador)', type: 'toggle' },
+  { key: 'footerRight', label: 'Texto à direita do rodapé', type: 'text', placeholder: 'Ex.: 7 dias grátis para testar',
+    hint: 'Aparece no lugar do "Deslize". Vazio mantém o padrão.', showIf: (s) => project.showFooter && s.layout !== 'diagonal' },
 
   { section: 'Tamanho e posição', showIf: hasText },
   { key: 'titleSize', label: 'Título', type: 'range', min: 32, max: 160, unit: 'px', reset: 84, showIf: hasText },
   { key: 'bodySize', label: 'Texto de apoio', type: 'range', min: 16, max: 56, unit: 'px', reset: 32, showIf: hasText },
   { key: 'eyebrowSize', label: 'Sobretítulo', type: 'range', min: 14, max: 36, unit: 'px', reset: 22, showIf: hasText },
   { key: 'textWidth', label: 'Largura do texto', type: 'range', min: 40, max: 100, unit: '%', reset: 100, showIf: hasText },
-  { key: 'align', label: 'Alinhamento', type: 'seg', options: [['left', 'Esquerda'], ['center', 'Centro']], showIf: (s) => hasText(s) && s.layout !== 'diagonal' },
+  { key: 'align', label: 'Alinhamento', type: 'seg', options: [['left', 'Esquerda'], ['center', 'Centro']], showIf: (s) => hasText(s) && s.layout !== 'diagonal' && s.layout !== 'celular-lado' },
   { key: 'vpos', label: 'Posição vertical', type: 'seg', options: [['top', 'Topo'], ['center', 'Meio'], ['bottom', 'Base']], showIf: hasText },
-  { key: 'textGuard', label: 'Texto sobre a foto', type: 'seg', options: [['halo', 'Brilho suave'], ['painel', 'Fundo'], ['nenhum', 'Nenhum']], showIf: (s) => hasText(s) && photoLayout(s) },
+  { key: 'textGuard', label: 'Texto sobre a foto', type: 'seg', options: [['halo', 'Brilho suave'], ['painel', 'Fundo'], ['nenhum', 'Nenhum']], showIf: (s) => hasText(s) && plainPhoto(s) },
   { key: 'highlight', label: 'Destaque do título', type: 'seg', options: [['cor', 'Cor'], ['marca', 'Marca-texto'], ['nenhum', 'Nenhum']], showIf: hasText },
   { key: 'titleFont', label: 'Fonte do título', type: 'select', options: FONT_OPTIONS, showIf: hasText },
   { key: 'bodyFont', label: 'Fonte do texto', type: 'select', options: FONT_OPTIONS, showIf: hasText },
@@ -385,7 +415,7 @@ const PROJECT_FIELDS = [
 ];
 
 // Campos cuja mudança mostra ou esconde outros controles
-const STRUCTURAL = new Set(['layout', 'showText', 'showFooter', 'showSwipe', 'photo', 'shapeSeparate']);
+const STRUCTURAL = new Set(['layout', 'showText', 'showFooter', 'showSwipe', 'photo', 'shapeSeparate', 'phoneGlow']);
 
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
@@ -468,20 +498,22 @@ function fieldHtml(f, obj) {
     case 'toggle':
       return `<label class="field toggle"><input type="checkbox" data-key="${f.key}" ${v ? 'checked' : ''} /><span class="switch"></span><span>${f.label}</span></label>`;
     case 'text':
-      return `<label class="field"><span class="field-label">${f.label}</span><input type="text" data-key="${f.key}" value="${esc(v)}" placeholder="${esc(f.placeholder)}" /></label>`;
+      return `<label class="field"><span class="field-label">${f.label}</span><input type="text" data-key="${f.key}" value="${esc(v)}" placeholder="${esc(f.placeholder)}" />${f.hint ? `<small class="hint">${f.hint}</small>` : ''}</label>`;
     case 'textarea':
       return `<label class="field"><span class="field-label">${f.label}</span><textarea rows="${f.rows}" data-key="${f.key}" placeholder="${esc(f.placeholder)}">${esc(v)}</textarea>${f.hint ? `<small class="hint">${f.hint}</small>` : ''}</label>`;
     case 'photo':
       return `<div class="field photo-field">
         ${obj.photo ? `<img class="photo-preview" src="${obj.photo}" alt="" />` : ''}
         <div class="photo-buttons">
-          <button type="button" class="btn" data-photo="pick">${obj.photo ? 'Trocar foto' : 'Escolher foto'}</button>
+          <button type="button" class="btn" data-photo="pick">${isPhone(obj) ? (obj.photo ? 'Trocar captura de tela' : 'Escolher captura de tela') : obj.photo ? 'Trocar foto' : 'Escolher foto'}</button>
           ${obj.photo ? '<button type="button" class="btn btn-ghost" data-photo="remove">Remover</button>' : ''}
         </div>
-        ${obj.photo && imageCache.get(obj.photo)?.ready ? (assets.hasAlpha(obj.photo)
+        ${isPhone(obj) ? '' : obj.photo && imageCache.get(obj.photo)?.ready ? (assets.hasAlpha(obj.photo)
           ? '<p class="photo-status is-ok">Fundo transparente reconhecido. Na capa diagonal a pessoa fica por cima dos grafismos.</p>'
           : '<p class="photo-status">Esta foto não tem transparência, então o fundo dela aparece. Se ela deveria estar sem fundo, envie de novo o arquivo PNG ou WebP original (fotos JPEG não guardam transparência).</p>') : ''}
-        <small class="hint">Arraste a foto no preview para posicionar. Use a roda do mouse sobre ela para dar zoom. Você também pode soltar um arquivo em cima do preview.</small>
+        <small class="hint">${isPhone(obj)
+          ? 'A imagem enviada vira a tela aberta do celular e sempre cobre a tela inteira, sem sobrar borda. Arraste no preview para posicionar e use a roda do mouse para dar zoom.'
+          : 'Arraste a foto no preview para posicionar. Use a roda do mouse sobre ela para dar zoom. Você também pode soltar um arquivo em cima do preview.'}</small>
       </div>`;
     default:
       return '';
@@ -518,6 +550,7 @@ function bindPanel(root, target, isProject) {
     const segBtn = e.target.closest('[data-val]');
     if (segBtn) {
       target()[segBtn.dataset.key] = segBtn.dataset.val;
+      if (!isProject && segBtn.dataset.key === 'layout') applyLayoutDefaults(slide());
       // "Enviar imagem" sem imagem ainda: abre o seletor de arquivo direto
       if (segBtn.dataset.key === 'photoBg' && segBtn.dataset.val === 'imagem' && !slide().photoBgImage) els.bgInput.click();
       changed({ structural: true, all: isProject });
@@ -613,6 +646,23 @@ els.logoInput.addEventListener('change', async () => {
   changed({ structural: true, all: true });
 });
 
+// Ao trocar de modelo, ajusta o que faz sentido para ele (o resto continua como estava)
+function applyLayoutDefaults(s) {
+  if (s.layout === 'foto-topo') Object.assign(s, { align: 'left', vpos: 'top' });
+  if (s.layout === 'celular') Object.assign(s, { vpos: 'center', titleSize: Math.min(s.titleSize, 76) });
+  if (s.layout === 'celular-lado') Object.assign(s, { vpos: 'center', titleSize: Math.min(s.titleSize, 64), bodySize: Math.min(s.bodySize, 28) });
+}
+
+// Celular sempre no slide e imagem sempre cobrindo a tela inteira
+const PHONE_KEYS = ['photoZoom', 'photoX', 'photoY', 'phoneX', 'phoneY'];
+function keepPhoneSafe() {
+  const s = slide();
+  if (!s || !isPhone(s)) return;
+  const img = s.photo ? assets.getImage(s.photo) : null;
+  if (s.photo && !img) return; // espera a imagem carregar para não zerar o enquadramento salvo
+  if (clampPhone(s, img)) PHONE_KEYS.forEach(syncRange);
+}
+
 function syncRange(key) {
   const input = els.inspector.querySelector(`input[data-key="${key}"]`);
   if (!input) return;
@@ -687,10 +737,14 @@ stage.addEventListener('drop', (e) => {
 let drag = null;
 const canvasScale = () => W / canvas.getBoundingClientRect().width;
 
+// No modelo com celular o arraste move a imagem da tela ou o aparelho inteiro
+const dragKeys = (s) => (isPhone(s) && (s.dragTarget === 'celular' || !s.photo) ? ['phoneX', 'phoneY'] : ['photoX', 'photoY']);
+
 canvas.addEventListener('pointerdown', (e) => {
   const s = slide();
-  if (!usesPhoto(s) || !s.photo) return;
-  drag = { x: e.clientX, y: e.clientY, ox: s.photoX, oy: s.photoY };
+  if (!usesPhoto(s) || (!s.photo && !isPhone(s))) return;
+  const [kx, ky] = dragKeys(s);
+  drag = { x: e.clientX, y: e.clientY, ox: s[kx], oy: s[ky], kx, ky };
   canvas.setPointerCapture(e.pointerId);
   canvas.classList.add('is-dragging');
 });
@@ -698,11 +752,11 @@ canvas.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const k = canvasScale();
   const s = slide();
-  s.photoX = Math.round(drag.ox + (e.clientX - drag.x) * k);
-  s.photoY = Math.round(drag.oy + (e.clientY - drag.y) * k);
-  syncRange('photoX');
-  syncRange('photoY');
+  s[drag.kx] = Math.round(drag.ox + (e.clientX - drag.x) * k);
+  s[drag.ky] = Math.round(drag.oy + (e.clientY - drag.y) * k);
   changed({});
+  syncRange(drag.kx);
+  syncRange(drag.ky);
 });
 function openBrandTab() {
   document.querySelector('[data-tab="tab-carousel"]').click();
@@ -745,10 +799,16 @@ canvas.addEventListener('pointercancel', endDrag);
 
 canvas.addEventListener('wheel', (e) => {
   const s = slide();
-  if (!usesPhoto(s) || !s.photo) return;
+  if (!usesPhoto(s) || (!s.photo && !isPhone(s))) return;
   e.preventDefault();
-  s.photoZoom = Math.max(50, Math.min(400, Math.round(s.photoZoom * (e.deltaY < 0 ? 1.04 : 1 / 1.04))));
-  syncRange('photoZoom');
+  const f = e.deltaY < 0 ? 1.04 : 1 / 1.04;
+  if (dragKeys(s)[0] === 'phoneX') {
+    s.phoneSize = Math.max(60, Math.min(140, Math.round(s.phoneSize * f)));
+    syncRange('phoneSize');
+  } else {
+    s.photoZoom = Math.max(isPhone(s) ? 100 : 50, Math.min(400, Math.round(s.photoZoom * f)));
+    syncRange('photoZoom');
+  }
   changed({});
 }, { passive: false });
 
@@ -867,6 +927,7 @@ els.projectName.addEventListener('input', () => {
 // ---------------------------------------------------------------------------
 
 function changed({ structural = false, list = false, all = false } = {}) {
+  keepPhoneSafe();
   if (list) {
     renderSlideList();
     renderInspector();
@@ -889,7 +950,7 @@ function queueSave() {
   }, 500);
 }
 
-const BOOL_SLIDE = ['showText', 'graphics', 'shapeSeparate'];
+const BOOL_SLIDE = ['showText', 'graphics', 'shapeSeparate', 'phoneIsland', 'phoneGlow', 'urlPill'];
 const BOOL_PROJECT = ['showHeader', 'showCounter', 'showFooter', 'showDots', 'showSwipe'];
 const fixBool = (obj, keys) => keys.forEach((k) => { if (typeof obj[k] === 'string') obj[k] = true; });
 
