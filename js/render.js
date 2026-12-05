@@ -66,6 +66,12 @@ function rgba(hex, a) {
   return `rgba(${r},${g},${b},${a})`;
 }
 
+function isLight(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return false;
+  const [r, g, b] = hexToRgb(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 170;
+}
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -116,8 +122,58 @@ function drawCover(ctx, img, rect, zoomPct, ox, oy) {
   ctx.drawImage(img, rect.x + (rect.w - dw) / 2 + ox, rect.y + (rect.h - dh) / 2 + oy, dw, dh);
 }
 
-function drawPhotoOrPlaceholder(ctx, img, slide, rect, t, preview) {
+// ---------------------------------------------------------------------------
+// Fundo atrás da foto recortada: local desfocado, cor ou imagem própria
+// ---------------------------------------------------------------------------
+
+export const BACKDROPS = [
+  ['escritorio', 'Escritório'],
+  ['cidade-noite', 'Cidade à noite'],
+  ['cafe', 'Café'],
+  ['barbearia', 'Barbearia'],
+  ['parque', 'Parque'],
+  ['estudio', 'Estúdio'],
+];
+
+export function backdropSrc(slide) {
+  if (slide.photoBg === 'imagem') return slide.photoBgImage || null;
+  return BACKDROPS.some(([id]) => id === slide.photoBg) ? `assets/fundos/${slide.photoBg}.jpg` : null;
+}
+
+let scratch = null;
+// Desfoque que funciona em qualquer navegador: reduz a imagem e amplia de volta.
+function drawBlurredCover(ctx, img, rect, blur) {
+  if (blur <= 0) {
+    drawCover(ctx, img, rect, 100, 0, 0);
+    return;
+  }
+  const k = 1 + blur / 2.5;
+  const w = Math.max(2, Math.round(rect.w / k));
+  const h = Math.max(2, Math.round(rect.h / k));
+  scratch = scratch || document.createElement('canvas');
+  scratch.width = w;
+  scratch.height = h;
+  const sx = scratch.getContext('2d');
+  drawCover(sx, img, { x: 0, y: 0, w, h }, 100, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(scratch, 0, 0, w, h, rect.x, rect.y, rect.w, rect.h);
+}
+
+function drawBackdrop(ctx, slide, rect, assets) {
+  if (slide.photoBg === 'cor') {
+    ctx.fillStyle = slide.photoBgColor || '#1f3a5f';
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    return;
+  }
+  const src = backdropSrc(slide);
+  const img = src && assets.getImage(src);
+  if (img) drawBlurredCover(ctx, img, rect, slide.photoBgBlur || 0);
+}
+
+function drawPhotoOrPlaceholder(ctx, img, slide, rect, t, preview, assets) {
   if (img) {
+    if (assets.hasAlpha(slide.photo)) drawBackdrop(ctx, slide, rect, assets);
     drawCover(ctx, img, rect, slide.photoZoom, slide.photoX, slide.photoY);
     return;
   }
@@ -331,14 +387,18 @@ function drawWave(ctx, x, y, color) {
   ctx.stroke();
 }
 
+// Triângulo azul do canto inferior direito: sempre por cima da foto.
+function drawDiagonalCorner(ctx) {
+  ctx.fillStyle = '#0071e3';
+  polygon(ctx, [[1080, 1040], [1080, 1350], [960, 1350]]);
+  ctx.fill();
+}
+
 function drawDiagonalGraphics(ctx, t, slide) {
   const blue = '#0071e3';
   ctx.fillStyle = blue;
   polygon(ctx, [[0, 0], [385, 0], [0, 465]]); ctx.fill();
   polygon(ctx, [[262, 1135], [318, 1135], [237, 1350], [181, 1350]]); ctx.fill();
-  ctx.globalAlpha = 0.92;
-  polygon(ctx, [[1080, 1040], [1080, 1350], [960, 1350]]); ctx.fill();
-  ctx.globalAlpha = 1;
 
   if (!slide.graphics) return;
   ctx.strokeStyle = t.fg;
@@ -451,7 +511,7 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
   // ---- fundo por layout
   if (slide.layout === 'foto-fundo') {
     photoRect = { x: 0, y: 0, w: W, h: H };
-    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview);
+    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview, assets);
     const o = slide.overlay / 100;
     const base = slide.theme === 'claro' ? '#fbfaf9' : slide.theme === 'azul' ? '#003f80' : '#050506';
     ctx.fillStyle = rgba(base, o * 0.3);
@@ -488,32 +548,39 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     ctx.save();
     roundRect(ctx, photoRect.x, photoRect.y, photoRect.w, photoRect.h, 36);
     ctx.clip();
-    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview);
+    drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview, assets);
     ctx.restore();
     regionTop = photoRect.y + photoRect.h + 56;
   } else if (slide.layout === 'diagonal') {
     photoRect = { x: 330, y: 0, w: 750, h: H };
     if (img && assets.hasAlpha(slide.photo)) {
-      // foto recortada: grafismos atrás, pessoa por cima de tudo (menos o texto)
+      // foto recortada: fundo escolhido na diagonal, grafismos, e a pessoa por cima
+      ctx.save();
+      polygon(ctx, DIAG_PHOTO);
+      ctx.clip();
+      drawBackdrop(ctx, slide, photoRect, assets);
+      ctx.restore();
       drawDiagonalGraphics(ctx, t, slide);
       drawCover(ctx, img, photoRect, slide.photoZoom, slide.photoX, slide.photoY);
     } else {
       ctx.save();
       polygon(ctx, DIAG_PHOTO);
       ctx.clip();
-      drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview);
+      drawPhotoOrPlaceholder(ctx, img, slide, photoRect, t, preview, assets);
       ctx.restore();
       drawDiagonalGraphics(ctx, t, slide);
     }
+    drawDiagonalCorner(ctx);
     textX = 72;
     textW = 520 * (slide.textWidth / 100);
     regionTop = 380;
     regionBottom = 1080;
+    // o contador fica sobre o que estiver atrás da foto: papel, cor escolhida ou imagem
     const cutout = img && assets.hasAlpha(slide.photo);
+    const lightBehind = cutout && (slide.photoBg === 'nenhum' || (slide.photoBg === 'cor' && isLight(slide.photoBgColor)));
     Object.assign(headerColors, {
       logo: 'white', brand: '#ffffff', headerX: 64,
-      // com recorte o canto direito é o fundo claro; sem recorte é a foto
-      counter: cutout ? t.muted : '#ffffff', counterShadow: !cutout,
+      counter: lightBehind ? t.muted : '#ffffff', counterShadow: !lightBehind,
     });
   }
 

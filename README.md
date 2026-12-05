@@ -9,7 +9,8 @@ Editor no navegador para montar posts e carrosséis do Instagram no padrão visu
 - **Foto:** envio, zoom, posição (arrastando no preview ou nos controles), véu para leitura e altura do card.
 - **Legenda no slide:** sobretítulo, título, texto de apoio, chamada com seta e letras miúdas. Cada uma tem tamanho, largura, alinhamento e posição vertical próprios.
 - **Fontes:** escolha a família do título e a do texto entre Plus Jakarta Sans, Inter, Ubuntu, Poppins, Montserrat, DM Sans, Manrope, Outfit, Playfair Display, DM Serif Display e Bebas Neue. Cada família só é baixada quando algum slide a usa.
-- **Foto recortada (PNG ou WebP com fundo transparente):** a transparência é mantida e, na capa diagonal, a pessoa fica por cima dos grafismos, abaixo só do texto.
+- **Foto recortada (PNG ou WebP com fundo transparente):** a transparência é mantida e, na capa diagonal, a pessoa fica por cima dos grafismos, abaixo só do texto e do triângulo azul do canto.
+- **Fundo atrás da pessoa recortada:** seis locais desfocados (escritório, cidade à noite, café, barbearia, parque e estúdio, em `assets/fundos/`), uma cor livre ou uma imagem própria com desfoque ajustável.
 - **Destaque no título:** escreva `*trecho*` para pintar o trecho de azul ou aplicar o marca-texto.
 - **Carrossel:** cabeçalho com logo, contador `01 / 05`, rodapé com link, indicadores e o convite "Deslize". Cada item pode ser ligado ou desligado.
 - **Legenda do post:** texto do Instagram com contador de caracteres e de hashtags.

@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES } from './render.js?v=6';
-import { loadProject, saveProject } from './storage.js?v=6';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES, BACKDROPS, backdropSrc } from './render.js?v=8';
+import { loadProject, saveProject } from './storage.js?v=8';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -12,6 +12,7 @@ function newSlide(over = {}) {
     id: uid(),
     layout: 'texto', theme: 'claro', titleFont: 'Plus Jakarta Sans', bodyFont: 'Inter',
     photo: null, photoZoom: 100, photoX: 0, photoY: 0, overlay: 65, photoHeight: 42,
+    photoBg: 'escritorio', photoBgColor: '#1f3a5f', photoBgImage: null, photoBgBlur: 0,
     showText: true,
     eyebrow: '', title: '', body: '', cta: '', footnote: '',
     titleSize: 84, bodySize: 32, eyebrowSize: 22, textWidth: 100,
@@ -177,6 +178,7 @@ const els = {
   warning: $('#stage-warning'),
   saveState: $('#save-state'),
   photoInput: $('#photo-input'),
+  bgInput: $('#bg-input'),
   importInput: $('#import-input'),
 };
 
@@ -298,6 +300,7 @@ $('#add-slide').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 
 const photoLayout = (s) => usesPhoto(s);
+const isCutout = (s) => !!s.photo && assets.hasAlpha(s.photo);
 const hasText = (s) => s.showText;
 
 const FONT_OPTIONS = Object.keys(FONT_FAMILIES).map((n) => [n, FONT_FAMILIES[n].serif ? `${n} (serifa)` : n]);
@@ -314,6 +317,10 @@ const SLIDE_FIELDS = [
   { key: 'photoY', label: 'Posição vertical', type: 'range', min: -900, max: 900, unit: 'px', reset: 0, showIf: photoLayout },
   { key: 'overlay', label: 'Véu para leitura', type: 'range', min: 0, max: 100, unit: '%', reset: 65, showIf: (s) => s.layout === 'foto-fundo' },
   { key: 'photoHeight', label: 'Altura da foto', type: 'range', min: 25, max: 65, unit: '%', reset: 42, showIf: (s) => s.layout === 'foto-card' },
+  { key: 'photoBg', label: 'Fundo atrás da pessoa', type: 'backdrop', showIf: (s) => photoLayout(s) && isCutout(s) },
+  { key: 'photoBgColor', label: 'Cor do fundo', type: 'color', showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg === 'cor' },
+  { key: 'photoBgBlur', label: 'Desfoque do fundo', type: 'range', min: 0, max: 40, unit: 'px', reset: 0,
+    showIf: (s) => photoLayout(s) && isCutout(s) && s.photoBg !== 'cor' && s.photoBg !== 'nenhum' },
   { key: 'graphics', label: 'Ondas e arcos decorativos', type: 'toggle', showIf: (s) => s.layout === 'diagonal' },
 
   { section: 'Legenda no slide' },
@@ -373,6 +380,29 @@ function fieldHtml(f, obj) {
       return `<label class="field"><span class="field-label">${f.label}</span><select data-key="${f.key}">${f.options
         .map(([val, lab]) => `<option value="${esc(val)}" ${v === val ? 'selected' : ''}>${esc(lab)}</option>`)
         .join('')}</select></label>`;
+    case 'backdrop': {
+      const opt = (val, label, style = '') =>
+        `<button type="button" class="swatch" role="radio" aria-checked="${v === val}" data-key="${f.key}" data-val="${val}">
+          <span class="swatch-img" style="${style}"></span><span class="swatch-label">${label}</span></button>`;
+      const custom = obj.photoBgImage ? `background-image:url(${obj.photoBgImage})` : '';
+      return `<div class="field"><span class="field-label">${f.label}</span>
+        <div class="swatches" role="radiogroup">
+          ${BACKDROPS.map(([id, label]) => opt(id, label, `background-image:url(assets/fundos/${id}.jpg)`)).join('')}
+          ${opt('cor', 'Cor', `background:${obj.photoBgColor}`)}
+          ${opt('imagem', obj.photoBgImage ? 'Sua imagem' : 'Enviar imagem', custom)}
+          ${opt('nenhum', 'Sem fundo')}
+        </div>
+        ${obj.photoBg === 'imagem' ? `<div class="photo-buttons"><button type="button" class="btn" data-photo="bg-pick">${obj.photoBgImage ? 'Trocar imagem de fundo' : 'Escolher imagem de fundo'}</button></div>` : ''}
+      </div>`;
+    }
+    case 'color': {
+      const chips = ['#0071e3', '#1f3a5f', '#050506', '#fbfaf9', '#cce5ff', '#e9e4dc'];
+      return `<div class="field"><span class="field-label">${f.label}</span>
+        <div class="color-row">
+          <input type="color" data-key="${f.key}" value="${esc(v)}" aria-label="${f.label}" />
+          ${chips.map((c) => `<button type="button" class="chip${c === v ? ' is-on' : ''}" style="background:${c}" data-key="${f.key}" data-val="${c}" title="${c}"></button>`).join('')}
+        </div></div>`;
+    }
     case 'toggle':
       return `<label class="field toggle"><input type="checkbox" data-key="${f.key}" ${v ? 'checked' : ''} /><span class="switch"></span><span>${f.label}</span></label>`;
     case 'text':
@@ -419,6 +449,8 @@ function bindPanel(root, target, isProject) {
     const segBtn = e.target.closest('[data-val]');
     if (segBtn) {
       target()[segBtn.dataset.key] = segBtn.dataset.val;
+      // "Enviar imagem" sem imagem ainda: abre o seletor de arquivo direto
+      if (segBtn.dataset.key === 'photoBg' && segBtn.dataset.val === 'imagem' && !slide().photoBgImage) els.bgInput.click();
       changed({ structural: true, all: isProject });
       return;
     }
@@ -432,6 +464,7 @@ function bindPanel(root, target, isProject) {
     }
     const photo = e.target.closest('[data-photo]');
     if (photo?.dataset.photo === 'pick') els.photoInput.click();
+    if (photo?.dataset.photo === 'bg-pick') els.bgInput.click();
     if (photo?.dataset.photo === 'remove') {
       Object.assign(slide(), { photo: null, photoZoom: 100, photoX: 0, photoY: 0 });
       changed({ structural: true });
@@ -488,6 +521,16 @@ async function setPhoto(file) {
   if (s.layout === 'texto') s.layout = 'foto-fundo';
   changed({ structural: true });
 }
+
+els.bgInput.addEventListener('change', async () => {
+  const file = els.bgInput.files[0];
+  els.bgInput.value = '';
+  if (!file || !file.type.startsWith('image/')) return;
+  const data = await fileToDataUrl(file);
+  await loadImage(data);
+  Object.assign(slide(), { photoBg: 'imagem', photoBgImage: data, photoBgBlur: 18 });
+  changed({ structural: true });
+});
 
 els.photoInput.addEventListener('change', () => {
   setPhoto(els.photoInput.files[0]);
@@ -585,6 +628,8 @@ async function exportSlide(i) {
   // garante que a foto está decodificada antes de desenhar
   const s = project.slides[i];
   if (s.photo) await loadImage(s.photo);
+  const bg = backdropSrc(s);
+  if (bg) await loadImage(bg).catch(() => {});
   await Promise.all(slideFamilies(s).map(ensureFamily));
   drawSlide(offCtx, { slide: s, project, index: i, total: project.slides.length, assets, preview: false });
   const blob = await new Promise((res) => offscreen.toBlob(res, 'image/png'));
