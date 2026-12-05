@@ -318,6 +318,19 @@ function drawFooter(ctx, project, idx, total, t) {
 
 const DIAG_PHOTO = [[830, 0], [1080, 0], [1080, 1350], [330, 1350]];
 
+function drawWave(ctx, x, y, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  for (let i = 0; i < 4; i++) {
+    const dir = i % 2 === 0 ? -14 : 14;
+    ctx.quadraticCurveTo(x + 16 + i * 32, y + dir, x + 32 + i * 32, y);
+  }
+  ctx.stroke();
+}
+
 function drawDiagonalGraphics(ctx, t, slide) {
   const blue = '#0071e3';
   ctx.fillStyle = blue;
@@ -331,17 +344,7 @@ function drawDiagonalGraphics(ctx, t, slide) {
   ctx.strokeStyle = t.fg;
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
-  const wave = (x, y) => {
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    for (let i = 0; i < 4; i++) {
-      const dir = i % 2 === 0 ? -14 : 14;
-      ctx.quadraticCurveTo(x + 16 + i * 32, y + dir, x + 32 + i * 32, y);
-    }
-    ctx.stroke();
-  };
-  wave(338, 345);
-  wave(104, 1040);
+  drawWave(ctx, 338, 345, t.fg);
   ctx.beginPath();
   ctx.moveTo(-10, 1190); ctx.bezierCurveTo(60, 1180, 128, 1245, 134, 1358);
   ctx.moveTo(-10, 1236); ctx.bezierCurveTo(38, 1230, 88, 1276, 92, 1358);
@@ -547,6 +550,11 @@ export function drawSlide(ctx, { slide, project, index, total, assets, preview =
     // a largura também pode estourar (palavra única maior que a área)
     for (const it of block.items) if (it.laid.lines.some((l) => l.w > textW + 1)) overflow = true;
     drawTextBlock(ctx, block, align, t, textX, y, textW);
+    // onda de baixo da capa diagonal acompanha o fim do texto, sem encostar nele
+    if (slide.layout === 'diagonal' && slide.graphics) {
+      const wy = y + block.height + 64;
+      if (wy < 1110) drawWave(ctx, 104, wy, t.fg);
+    }
   }
 
   // ---- cabeçalho e rodapé por cima de tudo

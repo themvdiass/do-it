@@ -1,5 +1,5 @@
-import { W, H, drawSlide, usesPhoto, FONT_FAMILIES } from './render.js';
-import { loadProject, saveProject } from './storage.js';
+import { W, H, drawSlide, usesPhoto, FONT_FAMILIES } from './render.js?v=6';
+import { loadProject, saveProject } from './storage.js?v=6';
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -123,7 +123,13 @@ const assets = {
   getImage(src) {
     const e = imageCache.get(src);
     if (e && e.ready) return e.img;
-    loadImage(src).then(() => scheduleRender(true)).catch(() => {});
+    loadImage(src)
+      .then(() => {
+        scheduleRender(true);
+        // atualiza o aviso de transparência quando a foto salva termina de carregar
+        if (slide()?.photo === src) renderInspector();
+      })
+      .catch(() => {});
     return null;
   },
   hasAlpha(src) {
@@ -380,6 +386,9 @@ function fieldHtml(f, obj) {
           <button type="button" class="btn" data-photo="pick">${obj.photo ? 'Trocar foto' : 'Escolher foto'}</button>
           ${obj.photo ? '<button type="button" class="btn btn-ghost" data-photo="remove">Remover</button>' : ''}
         </div>
+        ${obj.photo && imageCache.get(obj.photo)?.ready ? (assets.hasAlpha(obj.photo)
+          ? '<p class="photo-status is-ok">Fundo transparente reconhecido. Na capa diagonal a pessoa fica por cima dos grafismos.</p>'
+          : '<p class="photo-status">Esta foto não tem transparência, então o fundo dela aparece. Se ela deveria estar sem fundo, envie de novo o arquivo PNG ou WebP original (fotos JPEG não guardam transparência).</p>') : ''}
         <small class="hint">Arraste a foto no preview para posicionar. Use a roda do mouse sobre ela para dar zoom. Você também pode soltar um arquivo em cima do preview.</small>
       </div>`;
     default:

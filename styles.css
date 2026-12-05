@@ -377,6 +377,16 @@ input[type='range'] { width: 100%; accent-color: var(--blue); margin: 4px 0 0; }
 /* foto */
 .photo-preview { width: 100%; max-height: 160px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .photo-buttons { display: flex; gap: 8px; }
+.photo-status {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.photo-status.is-ok { background: var(--blue-soft); color: #0058b0; }
 
 /* legenda */
 .caption-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; margin: -6px 0 14px; font-variant-numeric: tabular-nums; }
