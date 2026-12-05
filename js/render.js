@@ -398,7 +398,8 @@ function drawDiagonalGraphics(ctx, t, slide) {
   const blue = '#0071e3';
   ctx.fillStyle = blue;
   polygon(ctx, [[0, 0], [385, 0], [0, 465]]); ctx.fill();
-  polygon(ctx, [[262, 1135], [318, 1135], [237, 1350], [181, 1350]]); ctx.fill();
+  // faixa paralela à borda diagonal da foto (830,0 → 330,1350), com respiro de 24px
+  polygon(ctx, [[330, 1135], [386, 1135], [306, 1350], [250, 1350]]); ctx.fill();
 
   if (!slide.graphics) return;
   ctx.strokeStyle = t.fg;
